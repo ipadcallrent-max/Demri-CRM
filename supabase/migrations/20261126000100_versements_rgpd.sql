@@ -42,7 +42,7 @@ begin
    where ligne_id = p_id and action = 'delete';
 end $$;
 
-revoke execute on function effacer_dossier_rgpd(uuid) from public;
+revoke execute on function effacer_dossier_rgpd(uuid) from public, anon;
 grant execute on function effacer_dossier_rgpd(uuid) to authenticated;
 
 -- Factures avec le nom du client, pour l'export CSV.

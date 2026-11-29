@@ -63,6 +63,9 @@ TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/demri_test npm tes
 
 ## Mise en production
 
+Projet Supabase de production : `gujjykfldwcqdazekzqb` (eu-west-1, Irlande), URL `https://gujjykfldwcqdazekzqb.supabase.co`. Migrations appliquées le 29/11/2026.
+
+
 1. Créer un projet Supabase en région **Europe (Frankfurt)**, plan Pro pour les sauvegardes quotidiennes.
 2. Appliquer les migrations : `npx supabase link --project-ref <ref>` puis `npx supabase db push`.
 3. Dans Supabase > Authentication : désactiver les inscriptions publiques, mettre l'URL du site et `https://<site>/auth/callback` dans les URL de redirection.
