@@ -15,22 +15,28 @@ async function exigerAdmin() {
   return user;
 }
 
-export async function inviter(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
+export async function creer(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
   try {
     await exigerAdmin();
     const email = String(form.get("email") ?? "").trim().toLowerCase();
     const nom = String(form.get("nom") ?? "").trim();
+    const password = String(form.get("password") ?? "");
     const role = String(form.get("role")) as Role;
     const societe = String(form.get("societe")) as Societe;
     if (!email || !nom) return { ok: false, message: "Nom et e-mail obligatoires." };
-    const origin = process.env.NEXT_PUBLIC_SITE_URL ?? "";
-    const { error } = await createServiceClient().auth.admin.inviteUserByEmail(email, {
-      data: { nom, role, societe },
-      redirectTo: `${origin}/auth/callback`,
+    if (password.length < 8) return { ok: false, message: "Mot de passe provisoire : 8 caractères minimum." };
+    const { error } = await createServiceClient().auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { nom, role, societe },
     });
-    if (error) return { ok: false, message: `Invitation impossible : ${error.message}` };
+    if (error) return { ok: false, message: `Création impossible : ${error.message}` };
     revalidatePath("/utilisateurs");
-    return { ok: true, message: `Invitation envoyée à ${email}.` };
+    return {
+      ok: true,
+      message: `Compte créé pour ${email}. Donnez-lui son mot de passe provisoire : il pourra le changer dans « Mon compte ».`,
+    };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }

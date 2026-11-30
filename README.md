@@ -33,7 +33,7 @@ Le calcul est fait dans la base (`vue_solde`), pas dans le navigateur : tout le 
 
 | Rôle | Peut |
 | --- | --- |
-| Administrateur | Tout, y compris supprimer, inviter ou retirer un associé, effacer un client (RGPD) |
+| Administrateur | Tout, y compris supprimer, créer ou retirer un associé, effacer un client (RGPD) |
 | Éditeur | Voir, ajouter et modifier dossiers, factures, dépenses, versements ; annuler un dossier |
 | Lecture seule | Tout voir, rien modifier |
 
@@ -52,7 +52,7 @@ npm run dev
 
 Les e-mails (liens magiques, invitations) arrivent dans la boîte de test Mailpit indiquée par `supabase status`.
 
-Créer le premier administrateur (une seule fois) : dans la boîte de test ou le tableau de bord Supabase, inviter l'utilisateur avec les métadonnées `{"nom": "…", "role": "admin", "societe": "CELAVIV"}`. Les suivants s'invitent depuis l'écran **Utilisateurs**.
+Créer le premier administrateur (une seule fois) : créer l'utilisateur dans le tableau de bord Supabase, puis passer son profil en `admin` (table `profils`). Les suivants se créent depuis l'écran **Utilisateurs**, avec un mot de passe provisoire que chacun change dans **Mon compte**.
 
 ## Tests
 

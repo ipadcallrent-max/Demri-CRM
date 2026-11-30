@@ -27,9 +27,9 @@ export function Nav() {
           <small className="block text-sm font-medium text-mut">CELAVIV × GROUPE PNC</small>
         </h1>
         <div className="no-print flex items-center gap-3 text-sm text-mut">
-          <span>
+          <Link href="/compte" className="underline-offset-2 hover:underline" title="Mon compte : changer de mot de passe">
             {moi.nom} · {SOCIETE[moi.societe]} · {ROLE[moi.role]}
-          </span>
+          </Link>
           <form action="/auth/sortie" method="post">
             <button className="btn btn-s">Déconnexion</button>
           </form>
