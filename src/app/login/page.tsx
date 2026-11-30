@@ -17,7 +17,7 @@ function clientLienMagique() {
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [mode, setMode] = useState<"lien" | "mdp">("lien");
+  const [mode, setMode] = useState<"lien" | "mdp">("mdp");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -82,7 +82,7 @@ export default function Login() {
           {mode === "lien" ? "Recevoir un lien de connexion" : "Se connecter"}
         </button>
         <button type="button" className="mt-3 w-full text-sm text-mut underline" onClick={() => setMode(mode === "lien" ? "mdp" : "lien")}>
-          {mode === "lien" ? "Se connecter avec un mot de passe" : "Recevoir plutôt un lien par e-mail"}
+          {mode === "lien" ? "Se connecter avec un mot de passe" : "Mot de passe oublié ? Recevoir un lien de connexion"}
         </button>
         {msg && (
           <p role="status" className={`mt-3 text-sm font-semibold ${msg.ok ? "text-ok" : "text-bad"}`}>

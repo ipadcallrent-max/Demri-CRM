@@ -5,7 +5,7 @@ import { useData } from "@/components/DataProvider";
 import { Button, Card, Empty, ErrorMsg, Field, Table, useConfirm } from "@/components/ui";
 import { messageErreur, SOCIETE } from "@/lib/format";
 import type { Role } from "@/lib/types";
-import { inviter, retirer } from "./actions";
+import { creer, retirer } from "./actions";
 
 const ROLES: [Role, string][] = [
   ["admin", "Administrateur"],
@@ -15,7 +15,7 @@ const ROLES: [Role, string][] = [
 
 export default function Utilisateurs() {
   const { profils, estAdmin, moi, supabase, recharger } = useData();
-  const [etat, action, envoi] = useActionState(inviter, null);
+  const [etat, action, envoi] = useActionState(creer, null);
   const [err, setErr] = useState("");
   const confirm = useConfirm();
   if (!estAdmin) return <Empty>Réservé aux administrateurs.</Empty>;
@@ -70,13 +70,16 @@ export default function Utilisateurs() {
           ))}
         </Table>
       </Card>
-      <Card title="Inviter un associé">
+      <Card title="Ajouter un associé">
         <form action={action} className="grid gap-x-3 sm:grid-cols-2">
           <Field label="Nom">
             <input className="inp" name="nom" required />
           </Field>
           <Field label="E-mail">
             <input className="inp" name="email" type="email" required />
+          </Field>
+          <Field label="Mot de passe provisoire (8 caractères min.)">
+            <input className="inp" name="password" type="text" minLength={8} required autoComplete="off" />
           </Field>
           <Field label="Société">
             <select className="inp" name="societe">
@@ -95,7 +98,7 @@ export default function Utilisateurs() {
           </Field>
           <div className="mt-4 sm:col-span-2">
             <button className="btn btn-p" disabled={envoi}>
-              {envoi ? "Envoi…" : "Envoyer l’invitation"}
+              {envoi ? "Création…" : "Créer le compte"}
             </button>
             {etat && <p className={`mt-2 text-sm font-semibold ${etat.ok ? "text-ok" : "text-bad"}`}>{etat.message}</p>}
           </div>
