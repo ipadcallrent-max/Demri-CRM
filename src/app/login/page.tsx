@@ -1,7 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createClient as createSupabase } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+
+// Lien de connexion en flux « implicite » : le lien reçu par mail contient
+// directement la session (#access_token=…), il marche donc dans n'importe quel
+// navigateur. Le flux PKCE par défaut exige d'ouvrir le mail dans le navigateur
+// qui a demandé le lien, ce qui échoue souvent.
+function clientLienMagique() {
+  return createSupabase(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { flowType: "implicit", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -38,15 +49,14 @@ export default function Login() {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    const supabase = createClient();
     if (mode === "lien") {
-      const { error } = await supabase.auth.signInWithOtp({
+      const { error } = await clientLienMagique().auth.signInWithOtp({
         email,
         options: { shouldCreateUser: false, emailRedirectTo: `${location.origin}/auth/callback` },
       });
       setMsg(error ? { ok: false, t: "Envoi impossible. Vérifiez l'adresse : seuls les associés invités peuvent se connecter." } : { ok: true, t: "Lien envoyé : ouvrez votre boîte mail et cliquez sur le lien." });
     } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await createClient().auth.signInWithPassword({ email, password });
       if (error) setMsg({ ok: false, t: "E-mail ou mot de passe incorrect." });
       else location.href = "/";
     }
