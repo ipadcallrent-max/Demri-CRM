@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function Login() {
@@ -9,6 +9,30 @@ export default function Login() {
   const [mode, setMode] = useState<"lien" | "mdp">("lien");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Les invitations envoyées par Supabase renvoient la session dans l'ancre de l'URL
+  // (#access_token=…&refresh_token=…), que le serveur ne voit pas : on l'ouvre ici.
+  useEffect(() => {
+    const ancre = new URLSearchParams(location.hash.slice(1));
+    const access_token = ancre.get("access_token");
+    const refresh_token = ancre.get("refresh_token");
+    if (ancre.get("error_description")) {
+      setMsg({ ok: false, t: "Ce lien a expiré ou a déjà servi. Demandez un nouveau lien ci-dessous." });
+      history.replaceState(null, "", location.pathname);
+      return;
+    }
+    if (!access_token || !refresh_token) return;
+    setBusy(true);
+    createClient()
+      .auth.setSession({ access_token, refresh_token })
+      .then(({ error }) => {
+        if (error) {
+          setMsg({ ok: false, t: "Ce lien a expiré ou a déjà servi. Demandez un nouveau lien ci-dessous." });
+          history.replaceState(null, "", location.pathname);
+          setBusy(false);
+        } else location.href = "/";
+      });
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
