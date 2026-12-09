@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/auth"];
+// « /f/ » : lien public d'une facture, protégé par son jeton signé.
+const PUBLIC = ["/login", "/auth", "/f/"];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });

@@ -57,7 +57,7 @@ let dossier: string;
 let depense: string;
 
 beforeEach(async () => {
-  await db.query("truncate facture_paiements, factures, versements, dossiers, depenses, pieces, journal restart identity cascade");
+  await db.query("truncate reglages, facture_paiements, factures, versements, dossiers, depenses, pieces, journal restart identity cascade");
   [{ id: dossier }] = await as<{ id: string }>(ADMIN, "insert into dossiers (client, montant) values ('Client A', 1000) returning id");
   [{ id: depense }] = await as<{ id: string }>(ADMIN, "insert into depenses (libelle, montant, paye_par) values ('Flyers', 300, 'CELAVIV') returning id");
   await as(EDITEUR, "insert into pieces (id, titre, total, lignes) values ($1, 'Novembre', 1150, $2)", [
@@ -182,6 +182,103 @@ describe("annulation par un avoir", () => {
     await as(EDITEUR, "update factures set payee = true where piece_id = $1", [PIECE]);
     const [e] = await as<Record<string, string>>(LECTEUR, "select numero, total, encaisse, etat from pieces_export");
     expect({ ...e, total: Number(e.total), encaisse: Number(e.encaisse) }).toEqual({ numero: "CEL-2026-0001", total: 1150, encaisse: 1000, etat: "Émise" });
+  });
+});
+
+describe("règlement des dépenses refacturées, envoi et relances", () => {
+  beforeEach(() => as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09', '2027-01-08')", [PIECE]));
+
+  it("sort du solde la part de dépenses réglée, et l'y remet si le règlement est annulé", async () => {
+    await as(EDITEUR, "select regler_depenses_piece($1, '2026-12-20')", [PIECE]);
+    const [s] = await as<Record<string, string>>(ADMIN, "select solde, b_part_pnc_depenses_celaviv b, depenses_celaviv from vue_solde");
+    expect([Number(s.solde), Number(s.b), Number(s.depenses_celaviv)]).toEqual([1000, 0, 300]); // le total des dépenses, lui, ne bouge pas
+    const [e] = await as<Record<string, string>>(LECTEUR, "select encaisse, depenses, depenses_reglees_le::text from pieces_export");
+    expect([Number(e.encaisse), Number(e.depenses), e.depenses_reglees_le]).toEqual([150, 150, "2026-12-20"]);
+    await as(EDITEUR, "select regler_depenses_piece($1, null)", [PIECE]);
+    const [t] = await as<{ solde: string }>(ADMIN, "select solde from vue_solde");
+    expect(Number(t.solde)).toBe(1150);
+    const [p] = await as(ADMIN, "select depenses_reglees_le, depenses_reglement_saisi_le from pieces where id = $1", [PIECE]);
+    expect(p).toEqual({ depenses_reglees_le: null, depenses_reglement_saisi_le: null });
+  });
+
+  it("une dépense non refacturée, ou refacturée sur une autre facture, reste due", async () => {
+    await as(ADMIN, "insert into depenses (libelle, montant, paye_par) values ('Essence', 80, 'CELAVIV')");
+    await as(EDITEUR, "select regler_depenses_piece($1, '2026-12-20')", [PIECE]);
+    const [s] = await as<{ b: string }>(ADMIN, "select b_part_pnc_depenses_celaviv b from vue_solde");
+    expect(Number(s.b)).toBe(40);
+  });
+
+  it("refuse un règlement en lecture seule, avant la facture, sur un brouillon ou sans dépense", async () => {
+    await expect(as(LECTEUR, "select regler_depenses_piece($1, '2026-12-20')", [PIECE])).rejects.toThrow(/droits/);
+    await expect(as(EDITEUR, "select regler_depenses_piece($1, '2026-12-01')", [PIECE])).rejects.toThrow(/précéder/);
+    const autre = "22222222-2222-4222-8222-222222222222";
+    await as(EDITEUR, "insert into pieces (id, titre, total, lignes) values ($1, 'Autre', 10, $2)", [autre, JSON.stringify([{ type: "dossier", id: dossier, montant: 10 }])]);
+    await expect(as(EDITEUR, "select regler_depenses_piece($1, '2026-12-20')", [autre])).rejects.toThrow(/émise/);
+    await as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0002', '2026-12-09')", [autre]);
+    await expect(as(EDITEUR, "select regler_depenses_piece($1, '2026-12-20')", [autre])).rejects.toThrow(/aucune dépense/);
+    await expect(as(EDITEUR, "update pieces set depenses_reglees_le = '2026-12-20' where id = $1", [PIECE])).rejects.toThrow(/permission/);
+  });
+
+  it("une facture dont les dépenses sont réglées ne s'annule pas par un avoir", async () => {
+    await as(EDITEUR, "select regler_depenses_piece($1, '2026-12-20')", [PIECE]);
+    await expect(as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE])).rejects.toThrow(/marquées réglées/);
+    await as(EDITEUR, "select regler_depenses_piece($1, null)", [PIECE]);
+    await as(EDITEUR, "select noter_paiement_depenses($1, gen_random_uuid(), '2026-12-20')", [PIECE]);
+    await expect(as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE])).rejects.toThrow(/marquées réglées/); // encaissement encore déclaré au service
+    await as(EDITEUR, "select noter_paiement_depenses($1, null, null)", [PIECE]);
+    await as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE]);
+  });
+
+  it("garde la trace de l'envoi et compte les relances", async () => {
+    await as(EDITEUR, "select noter_envoi_piece($1, false)", [PIECE]);
+    await as(EDITEUR, "select noter_envoi_piece($1, true)", [PIECE]);
+    await as(EDITEUR, "select noter_envoi_piece($1, true)", [PIECE]);
+    const [p] = await as<{ envoyee: boolean; relances: number; relancee: boolean }>(ADMIN, "select envoyee_le is not null envoyee, relances, relancee_le is not null relancee from pieces where id = $1", [PIECE]);
+    expect(p).toEqual({ envoyee: true, relances: 2, relancee: true });
+    await expect(as(LECTEUR, "select noter_envoi_piece($1, false)", [PIECE])).rejects.toThrow(/droits/);
+  });
+
+  it("les destinataires s'enregistrent par un éditeur, pas par un lecteur", async () => {
+    await as(EDITEUR, "insert into reglages (cle, valeur) values ('facture_email', 'compta@exemple.fr') on conflict (cle) do update set valeur = excluded.valeur");
+    await as(EDITEUR, "insert into reglages (cle, valeur) values ('facture_email', 'autre@exemple.fr') on conflict (cle) do update set valeur = excluded.valeur");
+    const r = await as(LECTEUR, "select valeur from reglages where cle = 'facture_email'");
+    expect(r).toEqual([{ valeur: "autre@exemple.fr" }]);
+    await expect(as(LECTEUR, "update reglages set valeur = 'x' where cle = 'facture_email' returning cle")).resolves.toEqual([]);
+    await expect(as(LECTEUR, "insert into reglages (cle, valeur) values ('autre', 'x')")).rejects.toThrow();
+  });
+
+  it("les migrations de la facturation se relancent sans erreur ni perte", async () => {
+    await as(EDITEUR, "select regler_depenses_piece($1, '2026-12-20')", [PIECE]);
+    await db.query(read("supabase/migrations/20261209000100_facturation_avoirs.sql"));
+    await db.query(read("supabase/migrations/20261209000200_facturation_suivi.sql"));
+    await db.query(read("supabase/migrations/20261209000100_facturation_avoirs.sql"));
+    await db.query(read("supabase/migrations/20261209000200_facturation_suivi.sql"));
+    const [p] = await as(ADMIN, "select statut, echeance::text, depenses_reglees_le::text from pieces where id = $1", [PIECE]);
+    expect(p).toEqual({ statut: "emise", echeance: "2027-01-08", depenses_reglees_le: "2026-12-20" });
+    await expect(as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE])).rejects.toThrow(/marquées réglées/);
+  });
+});
+
+describe("lien public et messages d'envoi", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("le jeton est propre à chaque facture et à la clé du service", async () => {
+    vi.stubEnv("FACTURATION_URL", "https://facturation.test");
+    vi.stubEnv("FACTURATION_API_KEY", "fc_test");
+    const f = await import("../src/lib/facturation");
+    const j = f.jetonPdf(PIECE);
+    expect(j).toMatch(/^[\w-]{32}$/);
+    expect(f.jetonValide(PIECE, j)).toBe(true);
+    expect(f.jetonValide("22222222-2222-4222-8222-222222222222", j)).toBe(false);
+    expect(f.jetonValide(PIECE, j.slice(0, 31))).toBe(false);
+    expect(f.jetonValide(PIECE, "")).toBe(false);
+    vi.stubEnv("FACTURATION_API_KEY", "fc_autre");
+    expect(f.jetonValide(PIECE, j)).toBe(false);
+    vi.stubEnv("FACTURATION_API_KEY", "");
+    expect(f.jetonValide(PIECE, j)).toBe(false);
   });
 });
 

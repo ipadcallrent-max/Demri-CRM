@@ -6,8 +6,9 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, Empty, ErrorMsg, ExportLink, Field, Table, Tag, useConfirm } from "@/components/ui";
 import { eur, date as fdate, today } from "@/lib/format";
-import type { Piece } from "@/lib/types";
-import { abandonner, annuler, emettre, etatService, preparer, type Etat, type Retour } from "./actions";
+import { partDepenses, type Piece } from "@/lib/types";
+import { abandonner, annuler, emettre, etatService, preparer, reglerDepenses, type Etat, type Retour } from "./actions";
+import { Envoi, Reglement } from "./Envoi";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const nomMois = (m: string) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
@@ -21,6 +22,8 @@ function Facturation() {
   const [msg, setMsg] = useState<Retour | null>(null);
   const [occupe, setOccupe] = useState("");
   const [etat, setEtat] = useState<Etat | null>(null);
+  const [envoi, setEnvoi] = useState<{ piece: Piece; relance: boolean; reste: number } | null>(null);
+  const [reglement, setReglement] = useState<Piece | null>(null);
   const confirm = useConfirm();
 
   useEffect(() => {
@@ -100,7 +103,8 @@ function Facturation() {
       .join(", ");
   const brouillons = pieces.filter((p) => p.statut === "brouillon");
   const emises = pieces.filter((p) => p.statut !== "brouillon").sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || (b.numero ?? "").localeCompare(a.numero ?? ""));
-  const encaisse = (p: Piece) => factures.filter((f) => f.piece_id === p.id && f.payee).reduce((s, f) => s + f.montant, 0);
+  // Encaissé = factures de dossier payées + part de dépenses si elle est marquée réglée.
+  const encaisse = (p: Piece) => Math.round((factures.filter((f) => f.piece_id === p.id && f.payee).reduce((s, f) => s + f.montant, 0) + (p.depenses_reglees_le ? partDepenses(p) : 0)) * 100) / 100;
 
   return (
     <>
@@ -252,9 +256,10 @@ function Facturation() {
             {emises.map((p) => {
               const e = encaisse(p);
               const annulee = p.statut === "annulee";
-              const sansSuivi = !p.lignes.some((l) => l.type === "dossier");
-              const soldee = !sansSuivi && e >= p.total;
-              const retard = !annulee && !soldee && !sansSuivi && p.echeance && p.echeance < today() ? Math.round((Date.parse(today()) - Date.parse(p.echeance)) / 86400000) : 0;
+              const part = partDepenses(p);
+              const soldee = e >= p.total;
+              const reste = Math.round((p.total - e) * 100) / 100;
+              const retard = !annulee && !soldee && p.echeance && p.echeance < today() ? Math.round((Date.parse(today()) - Date.parse(p.echeance)) / 86400000) : 0;
               return (
                 <tr key={p.id} className={annulee || soldee ? "text-mut" : ""}>
                   <td>
@@ -272,8 +277,6 @@ function Facturation() {
                   <td>
                     {annulee ? (
                       <Tag>Annulée par l’avoir {p.avoir_numero}</Tag>
-                    ) : sansSuivi ? (
-                      <Tag>Réglée par le solde</Tag>
                     ) : soldee ? (
                       <Tag>Payée</Tag>
                     ) : (
@@ -282,11 +285,48 @@ function Facturation() {
                         {retard > 0 && <span className="ml-1.5 text-sm font-semibold text-bad">en retard de {retard} j</span>}
                       </>
                     )}
+                    {!annulee && part > 0 && (
+                      <span className="mt-0.5 block text-xs text-mut">
+                        {p.depenses_reglees_le ? `Dépenses (${eur(part)}) réglées le ${fdate(p.depenses_reglees_le)}` : `Dépenses (${eur(part)}) à régler`}
+                      </span>
+                    )}
+                    {!annulee && (p.envoyee_le || p.relances > 0) && (
+                      <span className="block text-xs text-mut">
+                        {p.envoyee_le && `Envoyée le ${fdate(p.envoyee_le)}`}
+                        {p.envoyee_le && p.relances > 0 && " · "}
+                        {p.relances > 0 && `${p.relances} relance${p.relances > 1 ? "s" : ""}, la dernière le ${fdate(p.relancee_le)}`}
+                      </span>
+                    )}
                   </td>
-                  <td className="n whitespace-nowrap">
+                  <td className="n">
                     <a className="underline" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
                       PDF
                     </a>
+                    {!annulee && (
+                      <Button small className="ml-2" disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: false, reste })}>
+                        Envoyer
+                      </Button>
+                    )}
+                    {!annulee && retard > 0 && (
+                      <Button small className="ml-2" disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: true, reste })}>
+                        Relancer
+                      </Button>
+                    )}
+                    {peutEcrire && !annulee && part > 0 && !p.depenses_reglees_le && (
+                      <Button small className="ml-2" disabled={!!occupe} onClick={() => setReglement(p)}>
+                        Dépenses réglées
+                      </Button>
+                    )}
+                    {peutEcrire && !annulee && part > 0 && p.depenses_reglees_le && (
+                      <Button
+                        small
+                        className="ml-2"
+                        disabled={!!occupe}
+                        onClick={() => confirm.ask(`Annuler le règlement des dépenses de la facture ${p.numero} (${eur(part)}) ? Elles redeviendront dues et compteront de nouveau dans le solde.`, async () => void (await lancer(p.id, () => reglerDepenses(p.id, null))))}
+                      >
+                        Annuler le règlement
+                      </Button>
+                    )}
                     {peutEcrire && !annulee && (
                       <Button
                         small
@@ -306,9 +346,22 @@ function Facturation() {
           <Empty>Aucune facture émise depuis ce CRM pour l’instant.</Empty>
         )}
         <p className="mt-3 text-sm text-mut">
-          Le paiement d’une facture se marque sur la fiche du <Link href="/dossiers" className="underline">dossier</Link> ou par un versement : il est reporté tout seul sur la facture. La part de dépenses refacturée se règle par le solde.
+          Le paiement d’une facture se marque sur la fiche du <Link href="/dossiers" className="underline">dossier</Link> ou par un versement : il est reporté tout seul sur la facture. La part de dépenses refacturée se marque réglée ici, avec « Dépenses réglées » : ces dépenses passent alors en archivé et sortent du solde.
         </p>
       </Card>
+      {envoi && <Envoi {...envoi} peutEcrire={peutEcrire} onClose={() => setEnvoi(null)} onFait={recharger} />}
+      {reglement && (
+        <Reglement
+          piece={reglement}
+          part={partDepenses(reglement)}
+          onClose={() => setReglement(null)}
+          onFait={async (r) => {
+            setReglement(null);
+            setMsg(r);
+            await recharger();
+          }}
+        />
+      )}
       {confirm.node}
     </>
   );

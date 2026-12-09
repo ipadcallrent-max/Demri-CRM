@@ -1,10 +1,12 @@
 -- Facturation, suite : échéance des factures, annulation par un avoir, export pour le comptable.
+-- Peut être relancée sans risque : chaque instruction tolère d'avoir déjà été appliquée.
 
-alter table pieces drop constraint pieces_statut_check;
+alter table pieces drop constraint if exists pieces_statut_check;
 alter table pieces add constraint pieces_statut_check check (statut in ('brouillon', 'emise', 'annulee'));
-alter table pieces add column echeance date;
-alter table pieces add column avoir_numero text;
-alter table pieces add column annulee_le timestamptz;
+alter table pieces add column if not exists echeance date;
+alter table pieces add column if not exists avoir_numero text;
+alter table pieces add column if not exists annulee_le timestamptz;
+alter table pieces drop constraint if exists piece_annulee_par_avoir;
 alter table pieces add constraint piece_annulee_par_avoir check (statut <> 'annulee' or avoir_numero is not null);
 
 -- Les verrous cèdent pendant l'enregistrement d'un avoir, et seulement là : le réglage est posé
@@ -59,8 +61,8 @@ begin
 end $$;
 
 -- L'émission enregistre aussi l'échéance donnée par le service.
-drop function enregistrer_piece_emise(uuid, text, date);
-create function enregistrer_piece_emise(p_id uuid, p_numero text, p_date date, p_echeance date default null) returns void
+drop function if exists enregistrer_piece_emise(uuid, text, date);
+create or replace function enregistrer_piece_emise(p_id uuid, p_numero text, p_date date, p_echeance date default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   p pieces%rowtype;
@@ -92,7 +94,7 @@ end $$;
 
 -- Enregistre l'annulation d'une facture émise par son avoir : ses factures de dossier sortent des
 -- comptes, ses dépenses redeviennent à refacturer. Refusé tant qu'une de ses factures est marquée payée.
-create function enregistrer_piece_annulee(p_id uuid, p_avoir text) returns void
+create or replace function enregistrer_piece_annulee(p_id uuid, p_avoir text) returns void
 language plpgsql security definer set search_path = public as $$
 declare p pieces%rowtype;
 begin
@@ -128,6 +130,7 @@ grant execute on function enregistrer_piece_emise(uuid, text, date, date) to aut
 grant execute on function enregistrer_piece_annulee(uuid, text) to authenticated, service_role;
 
 -- Les factures émises, pour le comptable.
+drop view if exists pieces_export;
 create view pieces_export with (security_invoker = true) as
 select p.numero, p.date, p.echeance, p.titre, p.total,
        coalesce((select sum(f.montant) from factures f where f.piece_id = p.id and f.supprime_le is null and f.payee), 0)::numeric(12, 2) as encaisse,

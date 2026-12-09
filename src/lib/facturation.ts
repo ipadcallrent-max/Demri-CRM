@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 /**
  * Client du service de facturation central : c'est lui qui numérote, calcule la TVA et archive
  * les factures de CELAVIV à GROUPE PNC. Demri n'y envoie que des lignes et des encaissements.
@@ -130,4 +132,20 @@ export async function annulerPaiement(id: string): Promise<void> {
 export async function pdf(id: string): Promise<Response> {
   if (!configure()) throw new FacturationError("Service de facturation non relié.");
   return fetch(`${base()}/api/v1/documents/${id}/pdf`, { headers: { authorization: `Bearer ${cle()}` }, cache: "no-store", signal: AbortSignal.timeout(45_000) });
+}
+
+/**
+ * Jeton du lien public d'une facture : il permet à GROUPE PNC d'ouvrir le PDF sans compte.
+ * Signé avec la clé du service, donc impossible à deviner et propre à chaque facture.
+ */
+export function jetonPdf(id: string): string {
+  if (!configure()) throw new FacturationError("Service de facturation non relié.");
+  return createHmac("sha256", cle()).update(`pdf:${id}`).digest("base64url").slice(0, 32);
+}
+
+export function jetonValide(id: string, jeton: string): boolean {
+  if (!configure()) return false;
+  const attendu = Buffer.from(jetonPdf(id));
+  const recu = Buffer.from(jeton);
+  return attendu.length === recu.length && timingSafeEqual(attendu, recu);
 }

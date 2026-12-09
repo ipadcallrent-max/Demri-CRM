@@ -66,7 +66,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       solde: sol.data
         ? (Object.fromEntries(Object.entries(sol.data).map(([k, v]) => [k, Number(v)])) as Solde)
         : null,
-      pieces: num<Piece>(pie.data, ["total"]),
+      pieces: num<Piece>(pie.data, ["total"]).map((p) => ({ ...p, relances: Number(p.relances ?? 0) })),
       paiements: num<FacturePaiement>(pai.data, ["montant"]),
     });
     setCharge(true);
@@ -96,7 +96,11 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       const p = data.paiements.find((x) => x.facture_id === f.id);
       return f.payee ? (p && p.date === f.date_paiement ? "" : `+${f.id}:${f.date_paiement}`) : p ? `-${f.id}` : "";
     })
-    .join("");
+    .join("") +
+    data.pieces
+      .filter((p) => p.statut === "emise" && (p.depenses_reglees_le ?? null) !== (p.depenses_paiement_id ? (p.depenses_paiement_date ?? null) : null))
+      .map((p) => `d${p.id}:${p.depenses_reglees_le}`)
+      .join("");
   const reporte = useRef("");
   useEffect(() => {
     if (!ecart || moi.role === "lecture" || reporte.current === ecart) return;

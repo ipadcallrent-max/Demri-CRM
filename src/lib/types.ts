@@ -87,5 +87,15 @@ export type Piece = {
   emise_le: string | null;
   echeance: string | null;
   avoir_numero: string | null;
+  depenses_reglees_le: string | null;
+  depenses_reglement_saisi_le: string | null;
+  depenses_paiement_id: string | null;
+  depenses_paiement_date: string | null;
+  envoyee_le: string | null;
+  relances: number;
+  relancee_le: string | null;
 };
+export type Destinataires = { email: string; copie: string; whatsapp: string };
+/** La part de dépenses refacturées d'une pièce (0 s'il n'y en a pas). */
+export const partDepenses = (p: Pick<Piece, "lignes">) => Math.round(p.lignes.filter((l) => l.type === "depense").reduce((s, l) => s + Number(l.montant) * 100, 0)) / 100;
 export type FacturePaiement = { facture_id: string; paiement_id: string; montant: number; date: string };

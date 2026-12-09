@@ -30,8 +30,8 @@ export default function Depenses() {
     nom,
   } = useData();
   const [filtre, setFiltre] = useState<
-    "toutes" | "a_refacturer" | "refacturees"
-  >("toutes");
+    "en_cours" | "a_refacturer" | "refacturees" | "archivees" | "toutes"
+  >("en_cours");
   const [page, setPage] = useState(0);
   const [form, setForm] = useState<Depense | "new" | null>(null);
   const [err, setErr] = useState("");
@@ -55,13 +55,21 @@ export default function Depenses() {
   const aRefacturer = depenses.filter(
     (x) => x.paye_par === "CELAVIV" && !emise(x),
   );
-  const refacturees = depenses.filter((x) => emise(x));
+  // Archivée = sa part refacturée a été réglée par GROUPE PNC.
+  const reglee = (x: Depense) => emise(x)?.depenses_reglees_le ?? null;
+  const refacturees = depenses.filter((x) => emise(x) && !reglee(x));
+  const archivees = depenses.filter((x) => reglee(x));
+  const enCours = depenses.filter((x) => !reglee(x));
   const choix =
     filtre === "a_refacturer"
       ? aRefacturer
       : filtre === "refacturees"
         ? refacturees
-        : depenses;
+        : filtre === "archivees"
+          ? archivees
+          : filtre === "en_cours"
+            ? enCours
+            : depenses;
   const liste = [...choix].sort(
     (a, b) =>
       b.date.localeCompare(a.date) || b.cree_le.localeCompare(a.cree_le),
@@ -71,9 +79,11 @@ export default function Depenses() {
   const p = Math.min(page, pages - 1);
   const visibles = liste.slice(p * PAR_PAGE, (p + 1) * PAR_PAGE);
   const FILTRES = [
-    ["toutes", `Toutes (${depenses.length})`],
+    ["en_cours", `En cours (${enCours.length})`],
     ["a_refacturer", `À refacturer (${aRefacturer.length})`],
-    ["refacturees", `Refacturées (${refacturees.length})`],
+    ["refacturees", `Refacturées, à régler (${refacturees.length})`],
+    ["archivees", `Archivées, réglées (${archivees.length})`],
+    ["toutes", `Toutes (${depenses.length})`],
   ] as const;
 
   return (
@@ -155,6 +165,9 @@ export default function Depenses() {
                         rel="noopener"
                       >
                         Refacturée à 50 % sur {fac.numero}
+                        {fac.depenses_reglees_le
+                          ? `, réglée le ${fdate(fac.depenses_reglees_le)}`
+                          : ""}
                       </a>
                     )}
                   </td>
@@ -198,11 +211,13 @@ export default function Depenses() {
           </Table>
         ) : (
           <Empty>
-            {filtre === "toutes"
-              ? "Aucune dépense pour l’instant."
+            {filtre === "toutes" || filtre === "en_cours"
+              ? "Aucune dépense en cours."
               : filtre === "a_refacturer"
                 ? "Tout est refacturé."
-                : "Aucune dépense refacturée pour l’instant."}
+                : filtre === "archivees"
+                  ? "Aucune dépense réglée pour l’instant."
+                  : "Aucune dépense refacturée en attente de règlement."}
           </Empty>
         )}
         {pages > 1 && (

@@ -1,9 +1,10 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreAvoir, emettreDocument, FacturationError, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
+import { headers } from "next/headers";
+import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreAvoir, emettreDocument, FacturationError, jetonPdf, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
 import { createClient } from "@/lib/supabase/server";
-import type { Depense, Dossier, Facture, FacturePaiement, LignePiece, Piece } from "@/lib/types";
+import { partDepenses, type Depense, type Destinataires, type Dossier, type Facture, type FacturePaiement, type LignePiece, type Piece } from "@/lib/types";
 
 export type Retour = { ok: boolean; message: string; id?: string };
 
@@ -157,6 +158,7 @@ export async function annuler(id: string): Promise<Retour> {
     if (piece.statut !== "emise") return { ok: false, message: "Un brouillon s'abandonne, il ne s'annule pas." };
     const { data: payees } = await db.from("factures").select("id").eq("piece_id", id).is("supprime_le", null).eq("payee", true).limit(1);
     if (payees?.length) return { ok: false, message: "Une facture de cette pièce est marquée payée : repassez-la d'abord à « non payée » sur la fiche du dossier, puis annulez." };
+    if (piece.depenses_reglees_le || piece.depenses_paiement_id) return { ok: false, message: "Les dépenses de cette facture sont marquées réglées : annulez d'abord ce règlement, puis annulez la facture." };
     const avoir = await emettreAvoir(id);
     if (avoir.status !== "issued" || !avoir.number) return { ok: false, message: "Le service n'a pas confirmé l'avoir. Réessayez." };
     const { error } = await db.rpc("enregistrer_piece_annulee", { p_id: id, p_avoir: avoir.number });
@@ -195,6 +197,28 @@ export async function synchroniserPaiements(): Promise<Retour> {
         n++;
       }
     }
+    // La part de dépenses refacturées d'une facture se règle à part, d'un seul tenant.
+    const pie = await db.from("pieces").select("*").eq("statut", "emise");
+    if (pie.error) throw new FacturationError("Lecture des factures impossible.");
+    for (const p of (pie.data ?? []) as Piece[]) {
+      const part = partDepenses(p);
+      const voulu = p.depenses_reglees_le ?? null;
+      let declare = p.depenses_paiement_id ? (p.depenses_paiement_date ?? null) : null;
+      if (!part || (!p.depenses_paiement_id && !voulu)) continue;
+      if (p.depenses_paiement_id && declare !== voulu) {
+        await annulerPaiement(p.depenses_paiement_id);
+        const { error } = await db.rpc("noter_paiement_depenses", { p_id: p.id, p_paiement: null, p_date: null });
+        if (error) throw new FacturationError("Enregistrement du règlement impossible.");
+        declare = null;
+        n++;
+      }
+      if (voulu && declare !== voulu) {
+        const paiement = await declarerPaiement({ document: p.id, montant: part, date: voulu, cleUnique: `demri:depenses:${p.id}:${p.depenses_reglement_saisi_le ?? voulu}`, reference: `depenses:${p.id}` });
+        const { error } = await db.rpc("noter_paiement_depenses", { p_id: p.id, p_paiement: paiement, p_date: voulu });
+        if (error) throw new FacturationError("Enregistrement du règlement impossible.");
+        n++;
+      }
+    }
     return { ok: true, message: n ? `${n} paiement(s) reporté(s) sur les factures.` : "" };
   } catch (e) {
     return echec(e);
@@ -214,5 +238,87 @@ export async function etatService(): Promise<Etat> {
       : { relie: true, pret: false, message: `La fiche de ${emetteur.name} est incomplète dans le service de facturation (${emetteur.missing.join(", ")}) : les brouillons se préparent, mais l'émission attendra.`, prochain: emetteur.next_invoice_number ?? null, reglages };
   } catch (e) {
     return { relie: false, pret: false, message: e instanceof FacturationError ? e.message : "Service de facturation injoignable." };
+  }
+}
+
+/** Marque la part de dépenses d'une facture émise comme réglée à une date, ou annule ce règlement (date vide). */
+export async function reglerDepenses(id: string, date: string | null): Promise<Retour> {
+  try {
+    const db = await session();
+    if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: "Date de règlement invalide." };
+    const { error } = await db.rpc("regler_depenses_piece", { p_id: id, p_date: date });
+    if (error) return { ok: false, message: error.code === "PGRST202" ? "Cette fonction attend une mise à jour de la base de Demri." : error.message };
+    const report = await synchroniserPaiements();
+    const fait = date ? "Dépenses marquées réglées : elles passent dans les dépenses archivées et sortent du solde." : "Règlement des dépenses annulé : elles sont de nouveau dues.";
+    return report.ok ? { ok: true, message: fait } : { ok: true, message: `${fait} Le report sur la facture du service sera retenté tout seul (${report.message})` };
+  } catch (e) {
+    return echec(e);
+  }
+}
+
+const CLES: Record<keyof Destinataires, string> = { email: "facture_email", copie: "facture_email_copie", whatsapp: "facture_whatsapp" };
+
+async function lireDestinataires(db: Db): Promise<Destinataires> {
+  const d: Destinataires = { email: "", copie: "", whatsapp: "" };
+  const { data } = await db.from("reglages").select("cle, valeur").in("cle", Object.values(CLES));
+  for (const r of (data ?? []) as { cle: string; valeur: string }[]) {
+    const k = (Object.keys(CLES) as (keyof Destinataires)[]).find((x) => CLES[x] === r.cle);
+    if (k) d[k] = r.valeur;
+  }
+  return d;
+}
+
+export type Envoi = Retour & { lien?: string; destinataires?: Destinataires };
+
+/** Le lien public du PDF d'une facture émise et les destinataires enregistrés, pour l'envoyer ou relancer. */
+export async function preparerEnvoi(id: string): Promise<Envoi> {
+  try {
+    const db = await session(false);
+    const { data: piece } = await db.from("pieces").select("statut").eq("id", id).maybeSingle();
+    if (!piece || piece.statut !== "emise") return { ok: false, message: "Seule une facture émise s'envoie." };
+    const h = await headers();
+    const hote = h.get("x-forwarded-host") ?? h.get("host");
+    if (!hote) return { ok: false, message: "Adresse du site introuvable." };
+    const proto = h.get("x-forwarded-proto") ?? (hote.startsWith("localhost") ? "http" : "https");
+    return { ok: true, message: "", lien: `${proto}://${hote}/f/${id}/${jetonPdf(id)}`, destinataires: await lireDestinataires(db) };
+  } catch (e) {
+    return echec(e);
+  }
+}
+
+/** Enregistre les destinataires des factures. Le numéro WhatsApp se garde au format international, chiffres seuls. */
+export async function enregistrerDestinataires(d: Destinataires): Promise<Retour> {
+  try {
+    const db = await session();
+    const mail = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+    const email = d.email.trim();
+    const copie = d.copie.trim();
+    const whatsapp = d.whatsapp.replace(/\D/g, "").replace(/^00/, "");
+    if (email && !mail.test(email)) return { ok: false, message: "Adresse e-mail du destinataire invalide." };
+    if (copie && !mail.test(copie)) return { ok: false, message: "Adresse e-mail en copie invalide." };
+    if (whatsapp && (whatsapp.length < 8 || whatsapp.length > 15 || whatsapp.startsWith("0"))) return { ok: false, message: "Numéro WhatsApp invalide : donnez-le avec l'indicatif du pays, par exemple +33 6 12 34 56 78." };
+    const { error } = await db.from("reglages").upsert(
+      [
+        { cle: CLES.email, valeur: email },
+        { cle: CLES.copie, valeur: copie },
+        { cle: CLES.whatsapp, valeur: whatsapp },
+      ].map((r) => ({ ...r, modifie_le: new Date().toISOString() })),
+    );
+    if (error) return { ok: false, message: "Enregistrement des destinataires impossible." };
+    return { ok: true, message: "Destinataires enregistrés." };
+  } catch (e) {
+    return echec(e);
+  }
+}
+
+/** Garde la trace d'un envoi ou d'une relance (l'envoi lui-même part de la messagerie de l'utilisateur). */
+export async function noterEnvoi(id: string, relance: boolean): Promise<Retour> {
+  try {
+    const db = await session();
+    const { error } = await db.rpc("noter_envoi_piece", { p_id: id, p_relance: relance });
+    if (error) return { ok: false, message: error.message };
+    return { ok: true, message: relance ? "Relance notée." : "Envoi noté." };
+  } catch (e) {
+    return echec(e);
   }
 }

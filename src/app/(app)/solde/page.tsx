@@ -15,7 +15,7 @@ export default function Solde() {
   const s = solde!;
   const lignes: [string, string, number, string][] = [
     ["A", "Dossiers : reste dû par GROUPE PNC (à facturer − factures payées)", s.a_restes_dus, ""],
-    ["B", "Dépenses payées par CELAVIV : part de GROUPE PNC (50 %)", s.b_part_pnc_depenses_celaviv, "+ "],
+    ["B", "Dépenses payées par CELAVIV : part de GROUPE PNC (50 %), hors parts déjà réglées sur facture", s.b_part_pnc_depenses_celaviv, "+ "],
     ["C", "Dépenses payées par GROUPE PNC : part de CELAVIV (50 %)", s.c_part_celaviv_depenses_pnc, "− "],
     ["D", "Versements de GROUPE PNC non affectés à une facture", s.d_versements_pnc, "− "],
     ["E", "Versements de CELAVIV à GROUPE PNC", s.e_versements_celaviv, "+ "],
@@ -44,7 +44,7 @@ export default function Solde() {
           </tr>
         </Table>
         <p className="mt-2 text-sm text-mut">
-          Les dépenses sont toujours partagées à 50 %. Elles ne se règlent pas à part : elles s’ajoutent ou se déduisent de ce que GROUPE PNC doit sur les dossiers. Un versement qui règle des factures les marque payées ; seule sa part non affectée apparaît en D.
+          Les dépenses sont toujours partagées à 50 %. Elles s’ajoutent ou se déduisent de ce que GROUPE PNC doit sur les dossiers, sauf la part refacturée qu’une facture marque réglée (onglet Facturation), qui sort alors du solde. Un versement qui règle des factures les marque payées ; seule sa part non affectée apparaît en D.
         </p>
       </Card>
       <Card
