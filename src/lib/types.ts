@@ -95,6 +95,7 @@ export type Piece = {
   relances: number;
   relancee_le: string | null;
 };
+export type PieceJointe = { id: string; type: "facture" | "versement" | "depense" | "piece"; cible: string; nom: string; chemin: string; taille: number; mime: string | null; cree_par: string | null; cree_le: string };
 export type Destinataires = { email: string; copie: string; whatsapp: string };
 /** La part de dépenses refacturées d'une pièce (0 s'il n'y en a pas). */
 export const partDepenses = (p: Pick<Piece, "lignes">) => Math.round(p.lignes.filter((l) => l.type === "depense").reduce((s, l) => s + Number(l.montant) * 100, 0)) / 100;

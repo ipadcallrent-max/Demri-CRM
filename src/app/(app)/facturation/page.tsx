@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
+import { PiecesJointes } from "@/components/PiecesJointes";
 import { Button, Card, Empty, ErrorMsg, ExportLink, Field, Table, Tag, useConfirm } from "@/components/ui";
 import { eur, date as fdate, today } from "@/lib/format";
 import { partDepenses, type Piece } from "@/lib/types";
@@ -302,6 +303,9 @@ function Facturation() {
                     <a className="underline" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
                       PDF
                     </a>
+                    <span className="ml-2 inline-block">
+                      <PiecesJointes type="piece" cible={p.id} titre={`facture ${p.numero}`} />
+                    </span>
                     {!annulee && (
                       <Button small className="ml-2" disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: false, reste })}>
                         Envoyer

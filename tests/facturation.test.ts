@@ -57,7 +57,7 @@ let dossier: string;
 let depense: string;
 
 beforeEach(async () => {
-  await db.query("truncate reglages, facture_paiements, factures, versements, dossiers, depenses, pieces, journal restart identity cascade");
+  await db.query("truncate pieces_jointes, reglages, facture_paiements, factures, versements, dossiers, depenses, pieces, journal restart identity cascade");
   [{ id: dossier }] = await as<{ id: string }>(ADMIN, "insert into dossiers (client, montant) values ('Client A', 1000) returning id");
   [{ id: depense }] = await as<{ id: string }>(ADMIN, "insert into depenses (libelle, montant, paye_par) values ('Flyers', 300, 'CELAVIV') returning id");
   await as(EDITEUR, "insert into pieces (id, titre, total, lignes) values ($1, 'Novembre', 1150, $2)", [
@@ -256,6 +256,43 @@ describe("règlement des dépenses refacturées, envoi et relances", () => {
     const [p] = await as(ADMIN, "select statut, echeance::text, depenses_reglees_le::text from pieces where id = $1", [PIECE]);
     expect(p).toEqual({ statut: "emise", echeance: "2027-01-08", depenses_reglees_le: "2026-12-20" });
     await expect(as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE])).rejects.toThrow(/marquées réglées/);
+  });
+});
+
+describe("pièces jointes", () => {
+  const ligne = (type: string, cible: string, chemin: string) => ["insert into pieces_jointes (type, cible, nom, chemin, taille, mime) values ($1, $2, 'releve.pdf', $3, 1200, 'application/pdf') returning id", [type, cible, chemin]] as [string, string[]];
+
+  it("un éditeur joint un fichier, tout le monde le voit, un lecteur ne joint rien", async () => {
+    await as(EDITEUR, ...ligne("depense", depense, `depense/${depense}/a-releve.pdf`));
+    expect(await as(LECTEUR, "select nom, taille from pieces_jointes")).toEqual([{ nom: "releve.pdf", taille: 1200 }]);
+    await expect(as(LECTEUR, ...ligne("depense", depense, `depense/${depense}/b-releve.pdf`))).rejects.toThrow(/row-level/);
+  });
+
+  it("refuse un chemin qui désigne le fichier d'une autre cible, un type inconnu ou un fichier trop gros", async () => {
+    await expect(as(EDITEUR, ...ligne("depense", depense, `versement/${depense}/a.pdf`))).rejects.toThrow(/row-level/);
+    await expect(as(EDITEUR, ...ligne("depense", depense, `depense/${dossier}/a.pdf`))).rejects.toThrow(/row-level/);
+    await expect(as(EDITEUR, ...ligne("autre", depense, `autre/${depense}/a.pdf`))).rejects.toThrow(/check/);
+    await expect(as(EDITEUR, "insert into pieces_jointes (type, cible, nom, chemin, taille) values ('depense', $1, 'gros.pdf', $2, 10485761)", [depense, `depense/${depense}/gros.pdf`])).rejects.toThrow(/check/);
+  });
+
+  it("chacun retire ce qu'il a joint, un administrateur retire tout", async () => {
+    const [{ id }] = await as<{ id: string }>(ADMIN, ...ligne("depense", depense, `depense/${depense}/a.pdf`));
+    expect(await as(EDITEUR, "delete from pieces_jointes where id = $1 returning id", [id])).toEqual([]);
+    expect(await as(LECTEUR, "delete from pieces_jointes where id = $1 returning id", [id])).toEqual([]);
+    expect(await as(ADMIN, "delete from pieces_jointes where id = $1 returning id", [id])).toHaveLength(1);
+    const [{ id: mien }] = await as<{ id: string }>(EDITEUR, ...ligne("depense", depense, `depense/${depense}/b.pdf`));
+    expect(await as(EDITEUR, "delete from pieces_jointes where id = $1 returning id", [mien])).toHaveLength(1);
+  });
+
+  it("la migration se relance sans erreur", async () => {
+    await db.query(read("supabase/migrations/20261209000300_pieces_jointes.sql"));
+  });
+
+  it("le nom rangé dans le stockage ne garde que des caractères sûrs", async () => {
+    const { nomSur } = await import("../src/lib/format");
+    expect(nomSur("Relevé de compte (déc.) №3.PDF")).toBe("Releve-de-compte-dec.-3.PDF");
+    expect(nomSur("../../etc/passwd")).toBe("..-..-etc-passwd");
+    expect(nomSur("???")).toBe("fichier");
   });
 });
 

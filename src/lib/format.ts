@@ -40,3 +40,12 @@ export function messageErreur(e: { message?: string; code?: string } | null): st
   if (e.code === "42501" && e.message?.includes("row-level")) return "Action refusée : vos droits ne le permettent pas.";
   return e.message ?? "Enregistrement impossible, réessayez.";
 }
+
+/** Nom de fichier sans rien qui gêne dans une adresse ; l'original reste affiché à l'écran. */
+export const nomSur = (nom: string) =>
+  nom
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(-80) || "fichier";

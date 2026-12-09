@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DepenseForm } from "@/components/forms";
+import { PiecesJointes } from "@/components/PiecesJointes";
 import {
   Button,
   Card,
@@ -173,9 +174,14 @@ export default function Depenses() {
                   </td>
                   <td className="whitespace-nowrap">{SOCIETE[x.paye_par]}</td>
                   <td className="n">{eur(x.montant)}</td>
-                  <td className="n">
+                  <td className="n whitespace-nowrap">
+                    <PiecesJointes
+                      type="depense"
+                      cible={x.id}
+                      titre={`dépense « ${x.libelle} »`}
+                    />
                     {peutEcrire && !fac && (
-                      <span className="inline-flex gap-1.5">
+                      <span className="ml-1.5 inline-flex gap-1.5">
                         <Button small onClick={() => setForm(x)}>
                           Modifier
                         </Button>

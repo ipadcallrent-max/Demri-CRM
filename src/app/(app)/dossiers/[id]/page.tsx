@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DossierForm, FactureForm } from "@/components/forms";
+import { PiecesJointes } from "@/components/PiecesJointes";
 import { Button, Card, Empty, ErrorMsg, Kpi, Tag, useConfirm } from "@/components/ui";
 import { dateHeure, eur, date as fdate, messageErreur, statut } from "@/lib/format";
 import type { Facture } from "@/lib/types";
@@ -115,6 +116,7 @@ export default function FicheDossier() {
                       PDF
                     </a>
                   )}
+                  <PiecesJointes type="facture" cible={f.id} titre={`facture ${f.numero}`} />
                   {v && <span className="text-xs text-mut">via versement du {fdate(v.date)} ({eur(v.montant)})</span>}
                   {peutEcrire && (
                     <span className="ml-auto flex flex-wrap gap-1.5">

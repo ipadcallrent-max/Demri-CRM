@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { synchroniserPaiements } from "@/app/(app)/facturation/actions";
-import type { Depense, Dossier, Facture, FacturePaiement, Journal, Piece, Profil, Solde, Versement } from "@/lib/types";
+import type { Depense, Dossier, Facture, FacturePaiement, Journal, Piece, PieceJointe, Profil, Solde, Versement } from "@/lib/types";
 
 type Data = {
   dossiers: Dossier[];
@@ -15,6 +15,7 @@ type Data = {
   solde: Solde | null;
   pieces: Piece[];
   paiements: FacturePaiement[];
+  jointes: PieceJointe[];
 };
 
 type Ctx = Data & {
@@ -29,7 +30,7 @@ type Ctx = Data & {
 
 const DataContext = createContext<Ctx | null>(null);
 
-const VIDE: Data = { dossiers: [], factures: [], depenses: [], versements: [], journal: [], profils: [], solde: null, pieces: [], paiements: [] };
+const VIDE: Data = { dossiers: [], factures: [], depenses: [], versements: [], journal: [], profils: [], solde: null, pieces: [], paiements: [], jointes: [] };
 
 const num = <T,>(rows: T[] | null, keys: (keyof T)[]): T[] =>
   (rows ?? []).map((r) => {
@@ -45,7 +46,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const recharger = useCallback(async () => {
-    const [dos, fac, dep, ver, jou, pro, sol, pie, pai] = await Promise.all([
+    const [dos, fac, dep, ver, jou, pro, sol, pie, pai, joi] = await Promise.all([
       supabase.from("vue_dossiers").select("*"),
       supabase.from("factures").select("*").is("supprime_le", null),
       supabase.from("depenses").select("*").is("supprime_le", null),
@@ -55,6 +56,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       supabase.from("vue_solde").select("*").single(),
       supabase.from("pieces").select("*").order("cree_le", { ascending: false }),
       supabase.from("facture_paiements").select("facture_id, paiement_id, montant, date"),
+      supabase.from("pieces_jointes").select("*"),
     ]);
     setData({
       dossiers: num<Dossier>(dos.data, ["montant", "facture", "encaisse", "reste_du"]),
@@ -68,6 +70,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
         : null,
       pieces: num<Piece>(pie.data, ["total"]).map((p) => ({ ...p, relances: Number(p.relances ?? 0) })),
       paiements: num<FacturePaiement>(pai.data, ["montant"]),
+      jointes: num<PieceJointe>(joi.data, ["taille"]),
     });
     setCharge(true);
   }, [supabase]);
@@ -80,7 +83,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       timer.current = setTimeout(recharger, 250);
     };
     const canal = supabase.channel("donnees");
-    ["dossiers", "factures", "depenses", "versements", "journal", "pieces", "facture_paiements"].forEach((table) =>
+    ["dossiers", "factures", "depenses", "versements", "journal", "pieces", "facture_paiements", "pieces_jointes"].forEach((table) =>
       canal.on("postgres_changes", { event: "*", schema: "public", table }, rafraichir),
     );
     canal.subscribe();
