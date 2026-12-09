@@ -71,3 +71,11 @@ Projet Supabase de production : `gujjykfldwcqdazekzqb` (eu-west-1, Irlande), URL
 3. Dans Supabase > Authentication : désactiver les inscriptions publiques, mettre l'URL du site et `https://<site>/auth/callback` dans les URL de redirection.
 4. Créer le projet Vercel sur ce dépôt, région `fra1`, avec les variables de `.env.example`.
 5. Inviter le premier administrateur (voir plus haut).
+
+## Facturation
+
+Les factures de CELAVIV à GROUPE PNC sont émises par le service de facturation central
+(dépôt `facturation-centrale`) : il numérote, calcule la TVA et archive le PDF. Demri lui envoie
+des lignes (dossiers, moitié des dépenses payées par CELAVIV) depuis l'onglet « Facturation » :
+brouillon, relecture du PDF, puis émission. Une facture marquée payée dans Demri y est déclarée
+encaissée. Réglages : `FACTURATION_URL` et `FACTURATION_API_KEY` (voir `.env.example`).
