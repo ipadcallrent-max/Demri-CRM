@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Depense, Dossier, Facture, Journal, Profil, Solde, Versement } from "@/lib/types";
+import { synchroniserPaiements } from "@/app/(app)/facturation/actions";
+import type { Depense, Dossier, Facture, FacturePaiement, Journal, Piece, Profil, Solde, Versement } from "@/lib/types";
 
 type Data = {
   dossiers: Dossier[];
@@ -12,6 +13,8 @@ type Data = {
   journal: Journal[];
   profils: Profil[];
   solde: Solde | null;
+  pieces: Piece[];
+  paiements: FacturePaiement[];
 };
 
 type Ctx = Data & {
@@ -26,7 +29,7 @@ type Ctx = Data & {
 
 const DataContext = createContext<Ctx | null>(null);
 
-const VIDE: Data = { dossiers: [], factures: [], depenses: [], versements: [], journal: [], profils: [], solde: null };
+const VIDE: Data = { dossiers: [], factures: [], depenses: [], versements: [], journal: [], profils: [], solde: null, pieces: [], paiements: [] };
 
 const num = <T,>(rows: T[] | null, keys: (keyof T)[]): T[] =>
   (rows ?? []).map((r) => {
@@ -42,7 +45,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const recharger = useCallback(async () => {
-    const [dos, fac, dep, ver, jou, pro, sol] = await Promise.all([
+    const [dos, fac, dep, ver, jou, pro, sol, pie, pai] = await Promise.all([
       supabase.from("vue_dossiers").select("*"),
       supabase.from("factures").select("*").is("supprime_le", null),
       supabase.from("depenses").select("*").is("supprime_le", null),
@@ -50,6 +53,8 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       supabase.from("journal").select("id, le, utilisateur, description").order("id", { ascending: false }).limit(200),
       supabase.from("profils").select("*").order("nom"),
       supabase.from("vue_solde").select("*").single(),
+      supabase.from("pieces").select("*").order("cree_le", { ascending: false }),
+      supabase.from("facture_paiements").select("facture_id, paiement_id, montant, date"),
     ]);
     setData({
       dossiers: num<Dossier>(dos.data, ["montant", "facture", "encaisse", "reste_du"]),
@@ -61,6 +66,8 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       solde: sol.data
         ? (Object.fromEntries(Object.entries(sol.data).map(([k, v]) => [k, Number(v)])) as Solde)
         : null,
+      pieces: num<Piece>(pie.data, ["total"]),
+      paiements: num<FacturePaiement>(pai.data, ["montant"]),
     });
     setCharge(true);
   }, [supabase]);
@@ -73,7 +80,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       timer.current = setTimeout(recharger, 250);
     };
     const canal = supabase.channel("donnees");
-    ["dossiers", "factures", "depenses", "versements", "journal"].forEach((table) =>
+    ["dossiers", "factures", "depenses", "versements", "journal", "pieces", "facture_paiements"].forEach((table) =>
       canal.on("postgres_changes", { event: "*", schema: "public", table }, rafraichir),
     );
     canal.subscribe();
@@ -81,6 +88,21 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       supabase.removeChannel(canal);
     };
   }, [supabase, recharger]);
+
+  // Une facture émise par le service vient d'être marquée payée (ou non payée) : on le lui reporte.
+  const ecart = data.factures
+    .filter((f) => f.piece_id)
+    .map((f) => {
+      const p = data.paiements.find((x) => x.facture_id === f.id);
+      return f.payee ? (p && p.date === f.date_paiement ? "" : `+${f.id}:${f.date_paiement}`) : p ? `-${f.id}` : "";
+    })
+    .join("");
+  const reporte = useRef("");
+  useEffect(() => {
+    if (!ecart || moi.role === "lecture" || reporte.current === ecart) return;
+    reporte.current = ecart; // un seul essai par état : pas de boucle si le service est injoignable
+    synchroniserPaiements().then(() => recharger());
+  }, [ecart, moi.role, recharger]);
 
   const nom = useCallback(
     (id: string | null) => (id ? (data.profils.find((p) => p.id === id)?.nom ?? "Un associé") : "Système"),

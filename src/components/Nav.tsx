@@ -14,6 +14,7 @@ export function Nav() {
     ["/", "Accueil"],
     ["/dossiers", "Dossiers"],
     ["/depenses", "Dépenses"],
+    ["/facturation", "Facturation"],
     ["/solde", "Solde"],
     ["/journal", "Journal"],
     ...(estAdmin ? ([["/utilisateurs", "Utilisateurs"]] as [string, string][]) : []),

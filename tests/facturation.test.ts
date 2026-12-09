@@ -1,0 +1,194 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Client } from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const url = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/demri_test";
+const db = new Client({ connectionString: url });
+
+const ADMIN = "00000000-0000-0000-0000-00000000000a";
+const EDITEUR = "00000000-0000-0000-0000-00000000000e";
+const LECTEUR = "00000000-0000-0000-0000-00000000000f";
+const PIECE = "11111111-1111-4111-8111-111111111111";
+
+const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+
+async function as<T = Record<string, unknown>>(uid: string, sql: string, params: unknown[] = []) {
+  await db.query("begin");
+  try {
+    await db.query("set local role authenticated");
+    await db.query("select set_config('request.jwt.claim.sub', $1, true)", [uid]);
+    const r = await db.query(sql, params);
+    await db.query("commit");
+    return r.rows as T[];
+  } catch (e) {
+    await db.query("rollback");
+    throw e;
+  }
+}
+
+beforeAll(async () => {
+  await db.connect();
+  await db.query("drop schema if exists public cascade; create schema public;");
+  await db.query("drop schema if exists auth cascade;");
+  await db.query(read("tests/auth_stub.sql"));
+  // Les rôles de Supabase, absents d'un PostgreSQL nu.
+  for (const role of ["anon", "authenticated", "service_role"]) {
+    await db.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = '${role}') then create role ${role}; end if; end $$`);
+  }
+  for (const f of readdirSync(join(__dirname, "..", "supabase/migrations")).sort()) {
+    await db.query(read(`supabase/migrations/${f}`));
+  }
+  // Comme en production : les droits des tables d'origine sont accordés à part, ceux de la
+  // facturation viennent de sa migration.
+  await db.query("grant usage on schema public, auth to authenticated");
+  await db.query("grant all on profils, dossiers, factures, depenses, versements, journal, vue_dossiers, vue_versements, vue_solde to authenticated");
+  await db.query("grant execute on all functions in schema auth to authenticated");
+  await db.query(
+    `insert into auth.users (id, email, raw_user_meta_data) values
+     ($1, 'admin@test.fr', '{"nom":"Admin","role":"admin","societe":"CELAVIV"}'),
+     ($2, 'editeur@test.fr', '{"nom":"Éditeur","role":"editeur","societe":"PNC"}'),
+     ($3, 'lecteur@test.fr', '{"nom":"Lecteur","role":"lecture","societe":"PNC"}')`,
+    [ADMIN, EDITEUR, LECTEUR],
+  );
+});
+
+let dossier: string;
+let depense: string;
+
+beforeEach(async () => {
+  await db.query("truncate facture_paiements, factures, versements, dossiers, depenses, pieces, journal restart identity cascade");
+  [{ id: dossier }] = await as<{ id: string }>(ADMIN, "insert into dossiers (client, montant) values ('Client A', 1000) returning id");
+  [{ id: depense }] = await as<{ id: string }>(ADMIN, "insert into depenses (libelle, montant, paye_par) values ('Flyers', 300, 'CELAVIV') returning id");
+  await as(EDITEUR, "insert into pieces (id, titre, total, lignes) values ($1, 'Novembre', 1150, $2)", [
+    PIECE,
+    JSON.stringify([
+      { type: "dossier", id: dossier, montant: 1000 },
+      { type: "depense", id: depense, montant: 150 },
+    ]),
+  ]);
+});
+
+afterAll(() => db.end());
+
+describe("émission d'une pièce", () => {
+  it("crée la facture du dossier et marque la dépense refacturée", async () => {
+    await as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09')", [PIECE]);
+    const [p] = await as(ADMIN, "select statut, numero from pieces where id = $1", [PIECE]);
+    expect(p).toEqual({ statut: "emise", numero: "CEL-2026-0001" });
+    const f = await as(ADMIN, "select numero, montant::float, piece_id, payee from factures where dossier_id = $1", [dossier]);
+    expect(f).toEqual([{ numero: "CEL-2026-0001", montant: 1000, piece_id: PIECE, payee: false }]);
+    const [d] = await as(ADMIN, "select piece_id from depenses where id = $1", [depense]);
+    expect(d.piece_id).toBe(PIECE);
+    const [v] = await as<{ facture: string; reste_du: string }>(ADMIN, "select facture, reste_du from vue_dossiers where id = $1", [dossier]);
+    expect(Number(v.facture)).toBe(1000);
+    expect(Number(v.reste_du)).toBe(1000); // émise mais pas encore payée : toujours due
+  });
+
+  it("se rejoue sans doubler les factures", async () => {
+    await as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09')", [PIECE]);
+    await as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09')", [PIECE]);
+    const [{ n }] = await as<{ n: number }>(ADMIN, "select count(*)::int n from factures");
+    expect(n).toBe(1);
+  });
+
+  it("est refusée en lecture seule, et sans numéro", async () => {
+    await expect(as(LECTEUR, "select enregistrer_piece_emise($1, 'X', '2026-12-09')", [PIECE])).rejects.toThrow(/droits/);
+    await expect(as(EDITEUR, "select enregistrer_piece_emise($1, ' ', '2026-12-09')", [PIECE])).rejects.toThrow(/obligatoires/);
+    const [{ n }] = await as<{ n: number }>(ADMIN, "select count(*)::int n from factures");
+    expect(n).toBe(0);
+  });
+
+  it("ne laisse personne fabriquer une pièce émise ni la modifier à la main", async () => {
+    await expect(as(EDITEUR, "insert into pieces (id, statut, numero, date, total, lignes) values (gen_random_uuid(), 'emise', 'FAUX', current_date, 1, '[]')")).rejects.toThrow();
+    await expect(as(EDITEUR, "update pieces set total = 1 where id = $1", [PIECE])).rejects.toThrow(/permission/);
+    await expect(as(LECTEUR, "insert into pieces (id, total, lignes) values (gen_random_uuid(), 1, '[]')")).rejects.toThrow();
+  });
+});
+
+describe("après l'émission", () => {
+  beforeEach(() => as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09')", [PIECE]));
+
+  it("la facture ne se modifie plus et ne se supprime plus, mais se paie", async () => {
+    await expect(as(ADMIN, "update factures set montant = 5 where piece_id = $1", [PIECE])).rejects.toThrow(/émise par le service/);
+    await expect(as(ADMIN, "update factures set numero = 'AUTRE' where piece_id = $1", [PIECE])).rejects.toThrow(/émise par le service/);
+    await expect(as(ADMIN, "update factures set supprime_le = now() where piece_id = $1", [PIECE])).rejects.toThrow(/émise par le service/);
+    await expect(as(ADMIN, "update dossiers set supprime_le = now() where id = $1", [dossier])).rejects.toThrow(/émise par le service/);
+    await as(EDITEUR, "update factures set payee = true where piece_id = $1", [PIECE]);
+    const [v] = await as<{ reste_du: string }>(ADMIN, "select reste_du from vue_dossiers where id = $1", [dossier]);
+    expect(Number(v.reste_du)).toBe(0);
+  });
+
+  it("la dépense refacturée garde son montant", async () => {
+    await expect(as(ADMIN, "update depenses set montant = 10 where id = $1", [depense])).rejects.toThrow(/refacturée/);
+    await expect(as(ADMIN, "update depenses set supprime_le = now() where id = $1", [depense])).rejects.toThrow(/refacturée/);
+    await as(ADMIN, "update depenses set libelle = 'Flyers A5' where id = $1", [depense]);
+  });
+
+  it("la pièce émise ne se supprime plus", async () => {
+    await as(ADMIN, "delete from pieces where id = $1", [PIECE]).catch(() => {});
+    const [{ n }] = await as<{ n: number }>(ADMIN, "select count(*)::int n from pieces");
+    expect(n).toBe(1);
+  });
+
+  it("le solde ne bouge pas à l'émission : la facture ne fait que constater ce qui est dû", async () => {
+    const [s] = await as<{ solde: string }>(ADMIN, "select solde from vue_solde");
+    expect(Number(s.solde)).toBe(1150); // 1 000 de dossier + 150 de part de dépense
+  });
+});
+
+describe("client du service de facturation", () => {
+  const appels: { url: string; init: RequestInit }[] = [];
+  beforeEach(() => {
+    appels.length = 0;
+    vi.stubEnv("FACTURATION_URL", "https://facturation.test/");
+    vi.stubEnv("FACTURATION_API_KEY", "fc_test");
+    vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
+      appels.push({ url: u, init });
+      const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+      if (u.endsWith("/issuers")) return json({ data: [{ id: "i1", name: "Celaviv", ready: true, missing: [] }, { id: "i2", name: "Mazone", ready: true, missing: [] }] });
+      if (u.includes("/customers?")) return json({ data: [{ id: "c0", name: "GROUPE PNC FINANCE" }, { id: "c1", name: "GROUPE PNC" }] });
+      if (u.endsWith("/documents")) return json({ id: "d1", status: "draft", number: null, issue_date: null, total_gross: "1150.00" }, 201);
+      if (u.endsWith("/payments")) return json({ payment: { id: "p1" } }, 201);
+      if (u.endsWith("/payments/absent")) return json({ error: { code: "NOT_FOUND", message: "Encaissement introuvable." } }, 404);
+      return json({ error: { code: "INVALID_BODY", message: "Corps de requête invalide.", details: ["lines : requis"] } }, 422);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("crée un brouillon pour CELAVIV et GROUPE PNC, montants toutes taxes comprises", async () => {
+    const f = await import("../src/lib/facturation");
+    const doc = await f.creerBrouillon({ titre: "Novembre", lignes: [{ description: "Dossier A", unit_price: "1000.00", source_ref: "dossier:x" }], cleUnique: "k1" });
+    expect(doc.id).toBe("d1");
+    const post = appels.find((a) => a.url === "https://facturation.test/api/v1/documents")!;
+    const corps = JSON.parse(String(post.init.body));
+    expect(corps).toMatchObject({ issuer_id: "i1", customer_id: "c1", prices_include_tax: true, currency: "EUR", idempotency_key: "k1" });
+    expect(corps.issue).toBeUndefined(); // un brouillon : l'émission est une étape à part
+    expect((post.init.headers as Record<string, string>).authorization).toBe("Bearer fc_test");
+  });
+
+  it("déclare un paiement affecté à la seule facture visée", async () => {
+    const f = await import("../src/lib/facturation");
+    expect(await f.declarerPaiement({ document: "d1", montant: 1000, date: "2026-12-10", cleUnique: "k2", reference: "facture:f1" })).toBe("p1");
+    const corps = JSON.parse(String(appels.at(-1)!.init.body));
+    expect(corps).toMatchObject({ amount: "1000.00", paid_on: "2026-12-10", auto_allocate: false, idempotency_key: "k2", allocations: [{ document_id: "d1", amount: "1000.00" }] });
+  });
+
+  it("rend le message du service en cas de refus, et tolère un paiement déjà annulé", async () => {
+    const f = await import("../src/lib/facturation");
+    await expect(f.emettreDocument("d1")).rejects.toThrow("Corps de requête invalide. (lines : requis)");
+    await expect(f.annulerPaiement("absent")).resolves.toBeUndefined();
+  });
+
+  it("refuse d'appeler tant que le service n'est pas relié", async () => {
+    vi.stubEnv("FACTURATION_API_KEY", "");
+    const f = await import("../src/lib/facturation");
+    expect(f.configure()).toBe(false);
+    await expect(f.lireDocument("d1")).rejects.toThrow(/pas encore relié/);
+    expect(appels).toHaveLength(0);
+  });
+});

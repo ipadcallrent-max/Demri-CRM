@@ -1,0 +1,279 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useData } from "@/components/DataProvider";
+import { Button, Card, Empty, ErrorMsg, Field, Table, Tag, useConfirm } from "@/components/ui";
+import { eur, date as fdate } from "@/lib/format";
+import type { Piece } from "@/lib/types";
+import { abandonner, emettre, etatService, preparer, type Retour } from "./actions";
+
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const nomMois = (m: string) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
+
+function Facturation() {
+  const { dossiers, depenses, factures, pieces, charge, peutEcrire, recharger } = useData();
+  const voulu = useSearchParams().get("dossier");
+  const [mois, setMois] = useState("");
+  const [coche, setCoche] = useState<Set<string>>(new Set());
+  const [titre, setTitre] = useState("");
+  const [msg, setMsg] = useState<Retour | null>(null);
+  const [occupe, setOccupe] = useState("");
+  const [etat, setEtat] = useState<{ relie: boolean; pret: boolean; message: string } | null>(null);
+  const confirm = useConfirm();
+
+  useEffect(() => {
+    etatService().then(setEtat);
+  }, []);
+
+  // Ce qui est déjà retenu dans un brouillon ne se propose pas une seconde fois.
+  const pris = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of pieces) if (p.statut === "brouillon") for (const l of p.lignes) m.set(`${l.type}:${l.id}`, (m.get(`${l.type}:${l.id}`) ?? 0) + Number(l.montant));
+    return m;
+  }, [pieces]);
+
+  const aFacturer = useMemo(
+    () =>
+      dossiers
+        .filter((d) => d.statut !== "annule")
+        .map((d) => ({ d, reste: Math.round((d.montant - d.facture - (pris.get(`dossier:${d.id}`) ?? 0)) * 100) / 100 }))
+        .filter((x) => x.reste > 0)
+        .sort((a, b) => a.d.cree_le.localeCompare(b.d.cree_le)),
+    [dossiers, pris],
+  );
+  const aRefacturer = useMemo(
+    () =>
+      depenses
+        .filter((d) => d.paye_par === "CELAVIV" && !d.piece_id && !pris.has(`depense:${d.id}`))
+        .map((d) => ({ d, part: Math.round(d.montant * 50) / 100 }))
+        .sort((a, b) => a.d.date.localeCompare(b.d.date)),
+    [depenses, pris],
+  );
+  const listeMois = useMemo(
+    () => [...new Set([...aFacturer.map((x) => x.d.cree_le.slice(0, 7)), ...aRefacturer.map((x) => x.d.date.slice(0, 7))])].sort().reverse(),
+    [aFacturer, aRefacturer],
+  );
+
+  // Arrivée depuis une fiche dossier : ce dossier seul est coché.
+  useEffect(() => {
+    if (voulu && charge) setCoche(new Set([`dossier:${voulu}`]));
+  }, [voulu, charge]);
+
+  if (!charge) return <Empty>Chargement…</Empty>;
+
+  const dos = aFacturer.filter((x) => !mois || x.d.cree_le.slice(0, 7) === mois);
+  const dep = aRefacturer.filter((x) => !mois || x.d.date.slice(0, 7) === mois);
+  const visibles = new Set([...dos.map((x) => `dossier:${x.d.id}`), ...dep.map((x) => `depense:${x.d.id}`)]);
+  const retenus = [...coche].filter((k) => visibles.has(k));
+  const total = dos.filter((x) => coche.has(`dossier:${x.d.id}`)).reduce((s, x) => s + x.reste, 0) + dep.filter((x) => coche.has(`depense:${x.d.id}`)).reduce((s, x) => s + x.part, 0);
+  const bascule = (k: string) =>
+    setCoche((c) => {
+      const n = new Set(c);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const toutCocher = () => setCoche(retenus.length === visibles.size ? new Set() : new Set(visibles));
+
+  const unSeul = retenus.length === 1 && retenus[0].startsWith("dossier:") ? dos.find((x) => `dossier:${x.d.id}` === retenus[0]) : null;
+  const titreDefaut = unSeul ? `Dossier ${unSeul.d.client}` : mois ? `Prestations et frais de ${nomMois(mois)}` : "Prestations et frais";
+
+  const lancer = async (cle: string, f: () => Promise<Retour>) => {
+    setOccupe(cle);
+    setMsg(null);
+    try {
+      const r = await f();
+      setMsg(r);
+      await recharger();
+      return r;
+    } finally {
+      setOccupe("");
+    }
+  };
+
+  const libelle = (p: Piece) =>
+    p.lignes
+      .map((l) => (l.type === "dossier" ? (dossiers.find((d) => d.id === l.id)?.client ?? "dossier") : `50 % ${depenses.find((d) => d.id === l.id)?.libelle ?? "dépense"}`))
+      .join(", ");
+  const brouillons = pieces.filter((p) => p.statut === "brouillon");
+  const emises = pieces.filter((p) => p.statut === "emise").sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || (b.numero ?? "").localeCompare(a.numero ?? ""));
+  const encaisse = (p: Piece) => factures.filter((f) => f.piece_id === p.id && f.payee).reduce((s, f) => s + f.montant, 0);
+
+  return (
+    <>
+      {etat && etat.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm">{etat.message}</p>}
+      {msg && (msg.ok ? msg.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm font-semibold">{msg.message}</p> : <ErrorMsg>{msg.message}</ErrorMsg>)}
+
+      {brouillons.length > 0 && (
+        <Card title="Brouillons à relire">
+          <p className="mb-2 text-sm text-mut">Un brouillon n’a pas de numéro : ouvrez l’aperçu, puis émettez ou abandonnez.</p>
+          <ul className="divide-y divide-bd">
+            {brouillons.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                <b>{p.titre}</b>
+                <span className="tabular-nums">{eur(p.total)}</span>
+                <span className="text-sm text-mut">{libelle(p)}</span>
+                <span className="ml-auto flex flex-wrap gap-1.5">
+                  <a className="btn btn-s inline-flex items-center" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
+                    Aperçu PDF
+                  </a>
+                  {peutEcrire && (
+                    <>
+                      <Button
+                        small
+                        variant="primary"
+                        disabled={!!occupe}
+                        onClick={() => confirm.ask(`Émettre la facture « ${p.titre} » de ${eur(p.total)} à GROUPE PNC ? Elle recevra son numéro définitif et ne pourra plus être modifiée ni supprimée.`, async () => void (await lancer(p.id, () => emettre(p.id))))}
+                      >
+                        {occupe === p.id ? "Émission…" : "Émettre"}
+                      </Button>
+                      <Button small disabled={!!occupe} onClick={() => lancer(p.id, () => abandonner(p.id))}>
+                        Abandonner
+                      </Button>
+                    </>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <Card title="Préparer une facture pour GROUPE PNC">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block">
+            <span className="mb-1 block text-sm font-semibold">Mois</span>
+            <select className="inp" value={mois} onChange={(e) => setMois(e.target.value)}>
+              <option value="">Tous les mois</option>
+              {listeMois.map((m) => (
+                <option key={m} value={m}>
+                  {nomMois(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {visibles.size > 0 && <Button onClick={toutCocher}>{retenus.length === visibles.size ? "Tout décocher" : "Tout cocher"}</Button>}
+        </div>
+
+        <h3 className="mt-4 mb-1 text-sm font-bold">Dossiers à facturer</h3>
+        {dos.length ? (
+          <ul className="divide-y divide-bd">
+            {dos.map(({ d, reste }) => (
+              <li key={d.id}>
+                <label className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                  <input type="checkbox" checked={coche.has(`dossier:${d.id}`)} onChange={() => bascule(`dossier:${d.id}`)} />
+                  <b>{d.client}</b>
+                  <span className="text-sm text-mut">créé le {fdate(d.cree_le)}</span>
+                  {d.facture > 0 && <span className="text-sm text-mut">déjà facturé {eur(d.facture)}</span>}
+                  <span className="ml-auto tabular-nums">{eur(reste)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>Aucun dossier à facturer{mois ? " ce mois-ci" : ""}.</Empty>
+        )}
+
+        <h3 className="mt-4 mb-1 text-sm font-bold">Dépenses payées par CELAVIV, à refacturer à 50 %</h3>
+        {dep.length ? (
+          <ul className="divide-y divide-bd">
+            {dep.map(({ d, part }) => (
+              <li key={d.id}>
+                <label className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                  <input type="checkbox" checked={coche.has(`depense:${d.id}`)} onChange={() => bascule(`depense:${d.id}`)} />
+                  <b>{d.libelle}</b>
+                  <span className="text-sm text-mut">
+                    {d.categorie} · {fdate(d.date)} · dépense de {eur(d.montant)}
+                  </span>
+                  <span className="ml-auto tabular-nums">{eur(part)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>Aucune dépense à refacturer{mois ? " ce mois-ci" : ""}.</Empty>
+        )}
+
+        {peutEcrire && retenus.length > 0 && (
+          <div className="mt-4 border-t border-bd pt-3">
+            <Field label="Titre de la facture">
+              <input className="inp w-full" value={titre} placeholder={titreDefaut} maxLength={300} onChange={(e) => setTitre(e.target.value)} />
+            </Field>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {retenus.length} ligne{retenus.length > 1 ? "s" : ""} · total <b className="tabular-nums">{eur(total)}</b>
+              </span>
+              <Button
+                variant="primary"
+                disabled={!!occupe || etat?.relie === false}
+                onClick={async () => {
+                  const r = await lancer("preparer", () =>
+                    preparer({
+                      dossiers: retenus.filter((k) => k.startsWith("dossier:")).map((k) => k.slice(8)),
+                      depenses: retenus.filter((k) => k.startsWith("depense:")).map((k) => k.slice(8)),
+                      titre: titre.trim() || titreDefaut,
+                      mois: mois || undefined,
+                    }),
+                  );
+                  if (r.ok) {
+                    setCoche(new Set());
+                    setTitre("");
+                  }
+                }}
+              >
+                {occupe === "preparer" ? "Préparation…" : "Préparer le brouillon"}
+              </Button>
+            </div>
+            <p className="mt-2 text-sm text-mut">Rien n’est émis à cette étape : vous relirez l’aperçu avant d’émettre.</p>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Factures émises">
+        {emises.length ? (
+          <Table heads={["Numéro", "Date", "Objet", "Total", "Encaissé", ""]} nums={[3, 4]}>
+            {emises.map((p) => {
+              const e = encaisse(p);
+              const sansSuivi = !p.lignes.some((l) => l.type === "dossier");
+              return (
+                <tr key={p.id}>
+                  <td>
+                    <b>{p.numero}</b>
+                  </td>
+                  <td>{fdate(p.date)}</td>
+                  <td>
+                    {p.titre}
+                    <span className="block text-xs text-mut">{libelle(p)}</span>
+                  </td>
+                  <td className="n">{eur(p.total)}</td>
+                  <td className="n">{sansSuivi ? <Tag>Via le solde</Tag> : eur(e)}</td>
+                  <td>
+                    <a className="underline" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
+                      PDF
+                    </a>
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        ) : (
+          <Empty>Aucune facture émise depuis ce CRM pour l’instant.</Empty>
+        )}
+        <p className="mt-3 text-sm text-mut">
+          Le paiement d’une facture se marque sur la fiche du <Link href="/dossiers" className="underline">dossier</Link> ou par un versement : il est reporté tout seul sur la facture. La part de dépenses refacturée se règle par le solde.
+        </p>
+      </Card>
+      {confirm.node}
+    </>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense fallback={<Empty>Chargement…</Empty>}>
+      <Facturation />
+    </Suspense>
+  );
+}

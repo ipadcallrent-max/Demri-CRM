@@ -35,6 +35,7 @@ export type Facture = Trace & {
   payee: boolean;
   date_paiement: string | null;
   versement_id: string | null;
+  piece_id: string | null;
 };
 
 export type Depense = Trace & {
@@ -44,6 +45,7 @@ export type Depense = Trace & {
   libelle: string;
   montant: number;
   paye_par: Societe;
+  piece_id: string | null;
 };
 
 export type Versement = Trace & {
@@ -70,3 +72,18 @@ export type Solde = {
 };
 
 export type Journal = { id: number; le: string; utilisateur: string | null; description: string };
+
+export type LignePiece = { type: "dossier" | "depense"; id: string; montant: number };
+export type Piece = {
+  id: string;
+  statut: "brouillon" | "emise";
+  numero: string | null;
+  date: string | null;
+  titre: string | null;
+  total: number;
+  lignes: LignePiece[];
+  cree_par: string | null;
+  cree_le: string;
+  emise_le: string | null;
+};
+export type FacturePaiement = { facture_id: string; paiement_id: string; montant: number; date: string };
