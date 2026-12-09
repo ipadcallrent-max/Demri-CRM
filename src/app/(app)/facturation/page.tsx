@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { PiecesJointes } from "@/components/PiecesJointes";
-import { Big, Button, Card, Empty, ErrorMsg, ExportLink, Field, Table, Tag, useConfirm } from "@/components/ui";
+import { Big, Button, Card, Empty, ErrorMsg, ExportLink, Field, Kpi, Modal, Table, Tag, useConfirm } from "@/components/ui";
 import { eur, date as fdate, today } from "@/lib/format";
 import { partDepenses, type Piece } from "@/lib/types";
 import { abandonner, annuler, emettre, etatService, preparer, reglerDepenses, type Etat, type Retour } from "./actions";
@@ -25,6 +25,10 @@ function Facturation() {
   const [etat, setEtat] = useState<Etat | null>(null);
   const [envoi, setEnvoi] = useState<{ piece: Piece; relance: boolean; reste: number } | null>(null);
   const [reglement, setReglement] = useState<Piece | null>(null);
+  const [filtre, setFiltre] = useState<"en_cours" | "payees" | "annulees" | "toutes">("en_cours");
+  const [page, setPage] = useState(0);
+  const [ouverte, setOuverte] = useState<string | null>(null);
+  const [prepa, setPrepa] = useState(false);
   const confirm = useConfirm();
 
   useEffect(() => {
@@ -62,7 +66,10 @@ function Facturation() {
 
   // Arrivée depuis une fiche dossier : ce dossier seul est coché.
   useEffect(() => {
-    if (voulu && charge) setCoche(new Set([`dossier:${voulu}`]));
+    if (voulu && charge) {
+      setCoche(new Set([`dossier:${voulu}`]));
+      setPrepa(true);
+    }
   }, [voulu, charge]);
 
   if (!charge) return <Empty>Chargement…</Empty>;
@@ -115,125 +122,287 @@ function Facturation() {
   const enRetard = ouvertes.filter((x) => x.p.echeance && x.p.echeance < today()).sort((a, b) => (a.p.echeance ?? "").localeCompare(b.p.echeance ?? ""));
   const somme = (l: { reste: number }[]) => l.reduce((s, x) => s + x.reste, 0);
   const resteAFacturer = aFacturer.reduce((s, x) => s + x.reste, 0) + aRefacturer.reduce((s, x) => s + x.part, 0);
-  const pire = enRetard[0];
+
+  // Une seule liste, brouillons compris, comme dans Dépenses : filtres en pilules, puis le tableau.
+  const lignes = [...brouillons, ...emises].map((p) => {
+    const e = p.statut === "brouillon" ? 0 : encaisse(p);
+    const reste = Math.round((p.total - e) * 100) / 100;
+    const retard = p.statut === "emise" && reste > 0 && p.echeance && p.echeance < today() ? Math.round((Date.parse(today()) - Date.parse(p.echeance)) / 86400000) : 0;
+    const etatLigne = p.statut === "brouillon" ? "brouillon" : p.statut === "annulee" ? "annulee" : reste <= 0 ? "payee" : retard > 0 ? "retard" : "attente";
+    return { p, e, reste, retard, etat: etatLigne as "brouillon" | "annulee" | "payee" | "retard" | "attente", part: partDepenses(p) };
+  });
+  type Ligne = (typeof lignes)[number];
+  const enCours = lignes.filter((l) => l.etat === "brouillon" || l.etat === "retard" || l.etat === "attente");
+  const payees = lignes.filter((l) => l.etat === "payee");
+  const annulees = lignes.filter((l) => l.etat === "annulee");
+  const choix = filtre === "payees" ? payees : filtre === "annulees" ? annulees : filtre === "toutes" ? lignes : enCours;
+  const FILTRES = [
+    ["en_cours", `En cours (${enCours.length})`],
+    ["payees", `Payées (${payees.length})`],
+    ["annulees", `Annulées (${annulees.length})`],
+    ["toutes", `Toutes (${lignes.length})`],
+  ] as const;
+  const PAR_PAGE = 25;
+  const pages = Math.max(1, Math.ceil(choix.length / PAR_PAGE));
+  const pg = Math.min(page, pages - 1);
+  const visiblesLignes = choix.slice(pg * PAR_PAGE, (pg + 1) * PAR_PAGE);
+  const fiche = lignes.find((l) => l.p.id === ouverte) ?? null;
+
+  const pastille = (l: Ligne) =>
+    l.etat === "brouillon" ? (
+      <Tag>Brouillon à relire</Tag>
+    ) : l.etat === "annulee" ? (
+      <Tag>Annulée</Tag>
+    ) : l.etat === "payee" ? (
+      <Tag ton="ok">Payée</Tag>
+    ) : l.etat === "retard" ? (
+      <Tag ton="bad">En retard de {l.retard} j</Tag>
+    ) : (
+      <Tag ton="info">{l.e > 0 ? `${eur(l.e)} reçus` : "À encaisser"}</Tag>
+    );
+  const emettreLigne = (p: Piece) =>
+    confirm.ask(`Émettre la facture « ${p.titre} » de ${eur(p.total)} à GROUPE PNC ? Elle recevra son numéro définitif et ne pourra plus être modifiée ni supprimée.`, async () => void (await lancer(p.id, () => emettre(p.id))));
 
   return (
     <>
-      <Big
-        label="GROUPE PNC doit sur les factures émises"
-        sub={
-          ouvertes.length ? (
-            <>
-              sur {ouvertes.length} facture{ouvertes.length > 1 ? "s" : ""}
-              {enRetard.length > 0 && (
-                <>
-                  , dont <b className="font-semibold text-bad">{eur(somme(enRetard))} en retard</b>
-                </>
-              )}
-            </>
-          ) : (
-            "Aucune facture en attente de règlement."
-          )
-        }
-      >
-        {eur(somme(ouvertes))}
-      </Big>
-      {(pire || brouillons.length > 0 || resteAFacturer > 0) && (
-        <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {pire && (
-            <div className="kpi">
-              <span className="block text-sm text-mut">À relancer</span>
-              <b className="mt-1.5 block text-lg font-semibold">{pire.p.numero}</b>
-              <span className="block text-[15px] text-mut">
-                {eur(pire.reste)}, échue depuis {Math.round((Date.parse(today()) - Date.parse(pire.p.echeance!)) / 86400000)} j
-              </span>
-              <Button small className="mt-3" variant="danger" onClick={() => setEnvoi({ piece: pire.p, relance: true, reste: pire.reste })}>
-                Relancer
-              </Button>
-            </div>
-          )}
-          {brouillons.length > 0 && (
-            <div className="kpi">
-              <span className="block text-sm text-mut">{brouillons.length > 1 ? `${brouillons.length} brouillons à relire` : "Brouillon à relire"}</span>
-              <b className="mt-1.5 block text-lg font-semibold">{brouillons[0].titre}</b>
-              <span className="block text-[15px] text-mut">{eur(brouillons[0].total)}</span>
-              <a className="btn btn-s mt-3 inline-flex items-center" href="#brouillons">
-                Relire et émettre
-              </a>
-            </div>
-          )}
-          {resteAFacturer > 0 && (
-            <div className="kpi">
-              <span className="block text-sm text-mut">Reste à facturer</span>
-              <b className="mt-1.5 block text-lg font-semibold tabular-nums">{eur(resteAFacturer)}</b>
-              <span className="block text-[15px] text-mut">
-                {aFacturer.length} dossier{aFacturer.length > 1 ? "s" : ""}, {aRefacturer.length} dépense{aRefacturer.length > 1 ? "s" : ""} à 50 %
-              </span>
-              <a className="btn btn-s mt-3 inline-flex items-center" href="#preparer">
-                Préparer
-              </a>
-            </div>
+      <div className="mb-1 flex flex-wrap items-end justify-between gap-4">
+        <Big
+          label="GROUPE PNC doit sur les factures émises"
+          sub={
+            ouvertes.length ? (
+              <>
+                sur {ouvertes.length} facture{ouvertes.length > 1 ? "s" : ""}
+                {enRetard.length > 0 && (
+                  <>
+                    , dont <b className="font-semibold text-bad">{eur(somme(enRetard))} en retard</b>
+                  </>
+                )}
+              </>
+            ) : (
+              "Aucune facture en attente de règlement."
+            )
+          }
+        >
+          {eur(somme(ouvertes))}
+        </Big>
+        {peutEcrire && (
+          <Button variant="primary" className="mb-6 !min-h-[52px] !px-6 !text-base" disabled={etat?.relie === false} onClick={() => setPrepa(true)}>
+            Nouvelle facture
+          </Button>
+        )}
+      </div>
+
+      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <Kpi label="Reste à facturer" value={eur(resteAFacturer)} />
+        <Kpi label="En retard" value={<span className={enRetard.length ? "text-bad" : ""}>{eur(somme(enRetard))}</span>} />
+        <Kpi label="Brouillons à relire" value={brouillons.length} />
+        <Kpi label="Prochain numéro" value={<span className="text-base">{etat?.prochain ?? "…"}</span>} />
+      </div>
+
+      {etat && etat.message && <p className="mb-3 rounded-2xl bg-soft px-4 py-3 text-sm">{etat.message}</p>}
+      {msg && (msg.ok ? msg.message && <p className="mb-3 rounded-2xl bg-soft px-4 py-3 text-sm font-semibold">{msg.message}</p> : <ErrorMsg>{msg.message}</ErrorMsg>)}
+
+      <Card>
+        <div className="no-print mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer les factures">
+          {FILTRES.map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              className={`navlink ${filtre === k ? "on" : ""}`}
+              aria-pressed={filtre === k}
+              onClick={() => {
+                setFiltre(k);
+                setPage(0);
+              }}
+            >
+              {l}
+            </button>
+          ))}
+          {emises.length > 0 && (
+            <span className="ml-auto">
+              <ExportLink table="factures-emises" small>
+                Export CSV
+              </ExportLink>
+            </span>
           )}
         </div>
-      )}
-      {etat && etat.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm">{etat.message}</p>}
-      {etat?.relie && (
-        <p className="mb-3 text-sm text-mut">
-          {etat.prochain && (
-            <>
-              La prochaine facture émise portera le numéro <b className="text-tx">{etat.prochain}</b>, attribué automatiquement.{" "}
-            </>
-          )}
-          {etat.reglages && (
-            <a className="underline" href={etat.reglages} target="_blank" rel="noopener">
-              Changer le numéro de départ, le préfixe ou la fiche de la société
-            </a>
-          )}
-        </p>
-      )}
-      {msg && (msg.ok ? msg.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm font-semibold">{msg.message}</p> : <ErrorMsg>{msg.message}</ErrorMsg>)}
+        {choix.length ? (
+          <Table heads={["Numéro", "Date", "Objet", "Total", "État", ""]} nums={[3]}>
+            {visiblesLignes.map((l) => {
+              const { p } = l;
+              const terne = l.etat === "payee" || l.etat === "annulee";
+              return (
+                <tr key={p.id} className={terne ? "text-mut" : ""}>
+                  <td>
+                    <b className={l.etat === "annulee" ? "line-through" : l.etat === "brouillon" ? "font-medium text-mut" : ""}>{p.numero ?? "Brouillon"}</b>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {p.date ? fdate(p.date) : "à émettre"}
+                    {p.echeance && !terne && <span className="block text-xs text-mut">échéance {fdate(p.echeance)}</span>}
+                  </td>
+                  <td>
+                    {p.titre}
+                    <span className="block text-xs text-mut">{libelle(p)}</span>
+                  </td>
+                  <td className="n">{eur(p.total)}</td>
+                  <td>
+                    {pastille(l)}
+                    {l.etat === "annulee" && <span className="mt-0.5 block text-xs text-mut">avoir {p.avoir_numero}</span>}
+                    {l.part > 0 && (l.etat === "attente" || l.etat === "retard") && (
+                      <span className="mt-0.5 block text-xs text-mut">{p.depenses_reglees_le ? "dépenses réglées" : `dont ${eur(l.part)} de dépenses`}</span>
+                    )}
+                  </td>
+                  <td className="n">
+                    <span className="inline-flex flex-wrap justify-end gap-1.5">
+                      {peutEcrire && l.etat === "brouillon" && (
+                        <Button small variant="primary" disabled={!!occupe} onClick={() => emettreLigne(p)}>
+                          {occupe === p.id ? "Émission…" : "Émettre"}
+                        </Button>
+                      )}
+                      {l.etat === "retard" && (
+                        <Button small variant="danger" disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: true, reste: l.reste })}>
+                          Relancer
+                        </Button>
+                      )}
+                      {l.etat === "attente" && !p.envoyee_le && (
+                        <Button small disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: false, reste: l.reste })}>
+                          Envoyer
+                        </Button>
+                      )}
+                      <Button small onClick={() => setOuverte(p.id)}>
+                        Ouvrir
+                      </Button>
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        ) : (
+          <Empty>{filtre === "en_cours" ? "Rien en cours : toutes les factures sont réglées." : lignes.length ? "Aucune facture dans cette liste." : "Aucune facture pour l’instant. Commencez par « Nouvelle facture »."}</Empty>
+        )}
+        {pages > 1 && (
+          <div className="no-print mt-3 flex items-center justify-between gap-2 text-sm">
+            <Button small disabled={pg === 0} onClick={() => setPage(pg - 1)}>
+              ← Précédentes
+            </Button>
+            <span className="text-mut">
+              Page {pg + 1} sur {pages}
+            </span>
+            <Button small disabled={pg >= pages - 1} onClick={() => setPage(pg + 1)}>
+              Suivantes →
+            </Button>
+          </div>
+        )}
+      </Card>
+      <p className="px-1 text-sm text-mut">
+        Le paiement d’un dossier se marque sur sa fiche ou par un{" "}
+        <Link href="/reglements" className="underline">
+          règlement
+        </Link>{" "}
+        : il est reporté tout seul sur la facture.{" "}
+        {etat?.reglages && (
+          <a className="underline" href={etat.reglages} target="_blank" rel="noopener">
+            Numérotation et fiche de la société
+          </a>
+        )}
+      </p>
 
-      {brouillons.length > 0 && (
-        <div id="brouillons" className="scroll-mt-4" />
-      )}
-      {brouillons.length > 0 && (
-        <Card title="Brouillons à relire">
-          <p className="mb-2 text-sm text-mut">Un brouillon n’a pas de numéro : ouvrez l’aperçu, puis émettez ou abandonnez.</p>
-          <ul className="divide-y divide-bd">
-            {brouillons.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-                <b>{p.titre}</b>
-                <span className="tabular-nums">{eur(p.total)}</span>
-                <span className="text-sm text-mut">{libelle(p)}</span>
-                <span className="ml-auto flex flex-wrap gap-1.5">
-                  <a className="btn btn-s inline-flex items-center" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
-                    Aperçu PDF
-                  </a>
-                  {peutEcrire && (
-                    <>
-                      <Button
-                        small
-                        variant="primary"
-                        disabled={!!occupe}
-                        onClick={() => confirm.ask(`Émettre la facture « ${p.titre} » de ${eur(p.total)} à GROUPE PNC ? Elle recevra son numéro définitif et ne pourra plus être modifiée ni supprimée.`, async () => void (await lancer(p.id, () => emettre(p.id))))}
-                      >
-                        {occupe === p.id ? "Émission…" : "Émettre"}
-                      </Button>
-                      <Button small disabled={!!occupe} onClick={() => lancer(p.id, () => abandonner(p.id))}>
-                        Abandonner
-                      </Button>
-                    </>
-                  )}
-                </span>
+      {fiche && (
+        <Modal open onClose={() => setOuverte(null)} title={fiche.p.numero ? `Facture ${fiche.p.numero}` : "Brouillon de facture"}>
+          <p className="text-[15px]">
+            <b className="font-semibold">{fiche.p.titre}</b>
+            <span className="block text-sm text-mut">{libelle(fiche.p)}</span>
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <b className="text-2xl font-semibold tabular-nums">{eur(fiche.p.total)}</b>
+            {pastille(fiche)}
+          </div>
+          <ul className="mt-3 space-y-1 text-sm text-mut">
+            {fiche.p.date && (
+              <li>
+                Émise le {fdate(fiche.p.date)}
+                {fiche.p.echeance && `, échéance le ${fdate(fiche.p.echeance)}`}
               </li>
-            ))}
+            )}
+            {fiche.p.statut === "emise" && fiche.e > 0 && fiche.reste > 0 && (
+              <li>
+                {eur(fiche.e)} reçus, reste {eur(fiche.reste)}
+              </li>
+            )}
+            {fiche.p.statut === "emise" && fiche.part > 0 && <li>{fiche.p.depenses_reglees_le ? `Dépenses refacturées (${eur(fiche.part)}) réglées le ${fdate(fiche.p.depenses_reglees_le)}` : `Dépenses refacturées (${eur(fiche.part)}) à régler`}</li>}
+            {fiche.p.envoyee_le && <li>Envoyée le {fdate(fiche.p.envoyee_le)}</li>}
+            {fiche.p.relances > 0 && (
+              <li>
+                {fiche.p.relances} relance{fiche.p.relances > 1 ? "s" : ""}, la dernière le {fdate(fiche.p.relancee_le)}
+              </li>
+            )}
+            {fiche.p.statut === "annulee" && <li>Annulée par l’avoir {fiche.p.avoir_numero}</li>}
           </ul>
-        </Card>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <a className="btn inline-flex items-center" href={`/facturation/${fiche.p.id}/pdf`} target="_blank" rel="noopener">
+              {fiche.p.statut === "brouillon" ? "Aperçu PDF" : "Voir le PDF"}
+            </a>
+            {fiche.p.statut !== "brouillon" && <PiecesJointes type="piece" cible={fiche.p.id} titre={`facture ${fiche.p.numero}`} />}
+            {fiche.p.statut === "emise" && (
+              <Button onClick={() => (setOuverte(null), setEnvoi({ piece: fiche.p, relance: false, reste: fiche.reste }))}>{fiche.p.envoyee_le ? "Renvoyer" : "Envoyer"}</Button>
+            )}
+            {fiche.etat === "retard" && (
+              <Button variant="danger" onClick={() => (setOuverte(null), setEnvoi({ piece: fiche.p, relance: true, reste: fiche.reste }))}>
+                Relancer
+              </Button>
+            )}
+          </div>
+          {peutEcrire && fiche.p.statut !== "annulee" && (
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-bd pt-4">
+              {fiche.p.statut === "brouillon" && (
+                <>
+                  <Button variant="primary" disabled={!!occupe} onClick={() => (setOuverte(null), emettreLigne(fiche.p))}>
+                    Émettre
+                  </Button>
+                  <Button disabled={!!occupe} onClick={() => (setOuverte(null), void lancer(fiche.p.id, () => abandonner(fiche.p.id)))}>
+                    Abandonner le brouillon
+                  </Button>
+                </>
+              )}
+              {fiche.p.statut === "emise" && fiche.part > 0 && !fiche.p.depenses_reglees_le && (
+                <Button variant="primary" disabled={!!occupe} onClick={() => (setOuverte(null), setReglement(fiche.p))}>
+                  Dépenses réglées
+                </Button>
+              )}
+              {fiche.p.statut === "emise" && fiche.part > 0 && fiche.p.depenses_reglees_le && (
+                <Button
+                  disabled={!!occupe}
+                  onClick={() => (
+                    setOuverte(null),
+                    confirm.ask(`Annuler le règlement des dépenses de la facture ${fiche.p.numero} (${eur(fiche.part)}) ? Elles redeviendront dues et compteront de nouveau dans le solde.`, async () => void (await lancer(fiche.p.id, () => reglerDepenses(fiche.p.id, null))))
+                  )}
+                >
+                  Annuler le règlement des dépenses
+                </Button>
+              )}
+              {fiche.p.statut === "emise" && (
+                <Button
+                  variant="danger"
+                  disabled={!!occupe}
+                  onClick={() => (
+                    setOuverte(null),
+                    confirm.ask(`Annuler la facture ${fiche.p.numero} par un avoir ? L’avoir est définitif. Les dossiers et dépenses de cette facture redeviendront à facturer.`, async () => void (await lancer(fiche.p.id, () => annuler(fiche.p.id))))
+                  )}
+                >
+                  Annuler par un avoir
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="mt-5 flex justify-end">
+            <Button onClick={() => setOuverte(null)}>Fermer</Button>
+          </div>
+        </Modal>
       )}
 
-      <div id="preparer" className="scroll-mt-4" />
-      <Card title="Préparer une facture pour GROUPE PNC">
-        <div className="flex flex-wrap items-end gap-3">
+      {prepa && (
+        <Modal open onClose={() => setPrepa(false)} title="Nouvelle facture pour GROUPE PNC">
           <label className="block">
             <span className="mb-1 block text-sm font-semibold">Mois</span>
             <select className="inp" value={mois} onChange={(e) => setMois(e.target.value)}>
@@ -245,60 +414,72 @@ function Facturation() {
               ))}
             </select>
           </label>
-          {visibles.size > 0 && <Button onClick={toutCocher}>{retenus.length === visibles.size ? "Tout décocher" : "Tout cocher"}</Button>}
-        </div>
+          {visibles.size > 0 && (
+            <Button small className="mt-3" onClick={toutCocher}>
+              {retenus.length === visibles.size ? "Tout décocher" : "Tout cocher"}
+            </Button>
+          )}
 
-        <h3 className="mt-4 mb-1 text-sm font-bold">Dossiers à facturer</h3>
-        {dos.length ? (
-          <ul className="divide-y divide-bd">
-            {dos.map(({ d, reste }) => (
-              <li key={d.id}>
-                <label className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                  <input type="checkbox" checked={coche.has(`dossier:${d.id}`)} onChange={() => bascule(`dossier:${d.id}`)} />
-                  <b>{d.client}</b>
-                  <span className="text-sm text-mut">créé le {fdate(d.cree_le)}</span>
-                  {d.facture > 0 && <span className="text-sm text-mut">déjà facturé {eur(d.facture)}</span>}
-                  <span className="ml-auto tabular-nums">{eur(reste)}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty>Aucun dossier à facturer{mois ? " ce mois-ci" : ""}.</Empty>
-        )}
+          <h3 className="mt-4 mb-1 text-sm font-semibold">Dossiers à facturer</h3>
+          {dos.length ? (
+            <ul className="divide-y divide-bd">
+              {dos.map(({ d, reste }) => (
+                <li key={d.id}>
+                  <label className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                    <input type="checkbox" className="h-5 w-5 shrink-0" checked={coche.has(`dossier:${d.id}`)} onChange={() => bascule(`dossier:${d.id}`)} />
+                    <span className="min-w-0 flex-1">
+                      <b className="font-semibold">{d.client}</b>
+                      <span className="block text-xs text-mut">
+                        créé le {fdate(d.cree_le)}
+                        {d.facture > 0 && `, déjà facturé ${eur(d.facture)}`}
+                      </span>
+                    </span>
+                    <span className="tabular-nums">{eur(reste)}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Aucun dossier à facturer{mois ? " ce mois-ci" : ""}.</Empty>
+          )}
 
-        <h3 className="mt-4 mb-1 text-sm font-bold">Dépenses payées par CELAVIV, à refacturer à 50 %</h3>
-        {dep.length ? (
-          <ul className="divide-y divide-bd">
-            {dep.map(({ d, part }) => (
-              <li key={d.id}>
-                <label className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                  <input type="checkbox" checked={coche.has(`depense:${d.id}`)} onChange={() => bascule(`depense:${d.id}`)} />
-                  <b>{d.libelle}</b>
-                  <span className="text-sm text-mut">
-                    {d.categorie} · {fdate(d.date)} · dépense de {eur(d.montant)}
-                  </span>
-                  <span className="ml-auto tabular-nums">{eur(part)}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty>Aucune dépense à refacturer{mois ? " ce mois-ci" : ""}.</Empty>
-        )}
+          <h3 className="mt-4 mb-1 text-sm font-semibold">Dépenses payées par CELAVIV, refacturées à 50 %</h3>
+          {dep.length ? (
+            <ul className="divide-y divide-bd">
+              {dep.map(({ d, part }) => (
+                <li key={d.id}>
+                  <label className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                    <input type="checkbox" className="h-5 w-5 shrink-0" checked={coche.has(`depense:${d.id}`)} onChange={() => bascule(`depense:${d.id}`)} />
+                    <span className="min-w-0 flex-1">
+                      <b className="font-semibold">{d.libelle}</b>
+                      <span className="block text-xs text-mut">
+                        {d.categorie} · {fdate(d.date)} · dépense de {eur(d.montant)}
+                      </span>
+                    </span>
+                    <span className="tabular-nums">{eur(part)}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Aucune dépense à refacturer{mois ? " ce mois-ci" : ""}.</Empty>
+          )}
 
-        {peutEcrire && retenus.length > 0 && (
-          <div className="mt-4 border-t border-bd pt-3">
+          {retenus.length > 0 && (
             <Field label="Titre de la facture">
               <input className="inp w-full" value={titre} placeholder={titreDefaut} maxLength={300} onChange={(e) => setTitre(e.target.value)} />
             </Field>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {retenus.length} ligne{retenus.length > 1 ? "s" : ""} · total <b className="tabular-nums">{eur(total)}</b>
-              </span>
+          )}
+          <p className="mt-3 text-sm text-mut">Rien n’est émis à cette étape : vous relirez l’aperçu du brouillon avant d’émettre.</p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {retenus.length} ligne{retenus.length > 1 ? "s" : ""} · <b className="tabular-nums">{eur(total)}</b>
+            </span>
+            <span className="flex gap-2">
+              <Button onClick={() => setPrepa(false)}>Annuler</Button>
               <Button
                 variant="primary"
-                disabled={!!occupe || etat?.relie === false}
+                disabled={!!occupe || !retenus.length || etat?.relie === false}
                 onClick={async () => {
                   const r = await lancer("preparer", () =>
                     preparer({
@@ -311,119 +492,19 @@ function Facturation() {
                   if (r.ok) {
                     setCoche(new Set());
                     setTitre("");
+                    setPrepa(false);
+                    setFiltre("en_cours");
+                    if (r.id) setOuverte(r.id);
                   }
                 }}
               >
                 {occupe === "preparer" ? "Préparation…" : "Préparer le brouillon"}
               </Button>
-            </div>
-            <p className="mt-2 text-sm text-mut">Rien n’est émis à cette étape : vous relirez l’aperçu avant d’émettre.</p>
+            </span>
           </div>
-        )}
-      </Card>
+        </Modal>
+      )}
 
-      <Card title="Factures émises" action={emises.length > 0 && <ExportLink table="factures-emises" small>Export CSV</ExportLink>}>
-        {emises.length ? (
-          <Table heads={["Numéro", "Date", "Objet", "Total", "État", ""]} nums={[3]}>
-            {emises.map((p) => {
-              const e = encaisse(p);
-              const annulee = p.statut === "annulee";
-              const part = partDepenses(p);
-              const soldee = e >= p.total;
-              const reste = Math.round((p.total - e) * 100) / 100;
-              const retard = !annulee && !soldee && p.echeance && p.echeance < today() ? Math.round((Date.parse(today()) - Date.parse(p.echeance)) / 86400000) : 0;
-              return (
-                <tr key={p.id} className={annulee || soldee ? "text-mut" : ""}>
-                  <td>
-                    <b className={annulee ? "line-through" : ""}>{p.numero}</b>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {fdate(p.date)}
-                    {p.echeance && !annulee && <span className="block text-xs text-mut">échéance {fdate(p.echeance)}</span>}
-                  </td>
-                  <td>
-                    {p.titre}
-                    <span className="block text-xs text-mut">{libelle(p)}</span>
-                  </td>
-                  <td className="n">{eur(p.total)}</td>
-                  <td>
-                    {annulee ? (
-                      <Tag>Annulée par l’avoir {p.avoir_numero}</Tag>
-                    ) : soldee ? (
-                      <Tag ton="ok">Payée</Tag>
-                    ) : (
-                      <>
-                        {retard > 0 ? <Tag ton="bad">En retard de {retard} j</Tag> : <Tag ton="info">{e > 0 ? `${eur(e)} reçus sur ${eur(p.total)}` : "À encaisser"}</Tag>}
-                        {retard > 0 && e > 0 && <span className="ml-1.5 text-sm text-mut">{eur(e)} reçus</span>}
-                      </>
-                    )}
-                    {!annulee && part > 0 && (
-                      <span className="mt-0.5 block text-xs text-mut">
-                        {p.depenses_reglees_le ? `Dépenses (${eur(part)}) réglées le ${fdate(p.depenses_reglees_le)}` : `Dépenses (${eur(part)}) à régler`}
-                      </span>
-                    )}
-                    {!annulee && (p.envoyee_le || p.relances > 0) && (
-                      <span className="block text-xs text-mut">
-                        {p.envoyee_le && `Envoyée le ${fdate(p.envoyee_le)}`}
-                        {p.envoyee_le && p.relances > 0 && " · "}
-                        {p.relances > 0 && `${p.relances} relance${p.relances > 1 ? "s" : ""}, la dernière le ${fdate(p.relancee_le)}`}
-                      </span>
-                    )}
-                  </td>
-                  <td className="n">
-                    <a className="underline" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
-                      PDF
-                    </a>
-                    <span className="ml-2 inline-block">
-                      <PiecesJointes type="piece" cible={p.id} titre={`facture ${p.numero}`} />
-                    </span>
-                    {!annulee && (
-                      <Button small className="ml-2" disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: false, reste })}>
-                        Envoyer
-                      </Button>
-                    )}
-                    {!annulee && retard > 0 && (
-                      <Button small className="ml-2" disabled={!!occupe} onClick={() => setEnvoi({ piece: p, relance: true, reste })}>
-                        Relancer
-                      </Button>
-                    )}
-                    {peutEcrire && !annulee && part > 0 && !p.depenses_reglees_le && (
-                      <Button small className="ml-2" disabled={!!occupe} onClick={() => setReglement(p)}>
-                        Dépenses réglées
-                      </Button>
-                    )}
-                    {peutEcrire && !annulee && part > 0 && p.depenses_reglees_le && (
-                      <Button
-                        small
-                        className="ml-2"
-                        disabled={!!occupe}
-                        onClick={() => confirm.ask(`Annuler le règlement des dépenses de la facture ${p.numero} (${eur(part)}) ? Elles redeviendront dues et compteront de nouveau dans le solde.`, async () => void (await lancer(p.id, () => reglerDepenses(p.id, null))))}
-                      >
-                        Annuler le règlement
-                      </Button>
-                    )}
-                    {peutEcrire && !annulee && (
-                      <Button
-                        small
-                        className="ml-2"
-                        disabled={!!occupe}
-                        onClick={() => confirm.ask(`Annuler la facture ${p.numero} par un avoir ? L’avoir est définitif. Les dossiers et dépenses de cette facture redeviendront à facturer.`, async () => void (await lancer(p.id, () => annuler(p.id))))}
-                      >
-                        {occupe === p.id ? "Annulation…" : "Annuler par un avoir"}
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </Table>
-        ) : (
-          <Empty>Aucune facture émise depuis ce CRM pour l’instant.</Empty>
-        )}
-        <p className="mt-3 text-sm text-mut">
-          Le paiement d’une facture se marque sur la fiche du <Link href="/dossiers" className="underline">dossier</Link> ou par un versement : il est reporté tout seul sur la facture. La part de dépenses refacturée se marque réglée ici, avec « Dépenses réglées » : ces dépenses passent alors en archivé et sortent du solde.
-        </p>
-      </Card>
       {envoi && <Envoi {...envoi} peutEcrire={peutEcrire} onClose={() => setEnvoi(null)} onFait={recharger} />}
       {reglement && (
         <Reglement

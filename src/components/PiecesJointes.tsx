@@ -12,6 +12,22 @@ const TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "imag
 
 const taille = (o: number) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`);
 
+/** Range un fichier dans le stockage et le rattache à sa cible. Lève une erreur lisible en cas de refus. */
+export async function joindre(supabase: ReturnType<typeof useData>["supabase"], type: PieceJointe["type"], cible: string, f: File, auteur: string) {
+  if (f.size > MAX) throw new Error(`« ${f.name} » dépasse 10 Mo.`);
+  if (!f.size) throw new Error(`« ${f.name} » est vide.`);
+  if (!TYPES.includes(f.type)) throw new Error(`« ${f.name} » : seuls les PDF et les images (JPEG, PNG, WebP, HEIC) sont acceptés.`);
+  const chemin = `${type}/${cible}/${crypto.randomUUID()}-${nomSur(f.name)}`;
+  const envoi = await supabase.storage.from(DOSSIER).upload(chemin, f, { contentType: f.type, upsert: false });
+  if (envoi.error) throw new Error(`Envoi de « ${f.name} » impossible : ${envoi.error.message}`);
+  const { error } = await supabase.from("pieces_jointes").insert({ type, cible, nom: f.name.slice(0, 200), chemin, taille: f.size, mime: f.type, cree_par: auteur });
+  if (error) {
+    await supabase.storage.from(DOSSIER).remove([chemin]);
+    throw new Error(`Enregistrement de « ${f.name} » impossible.`);
+  }
+}
+export const TYPES_JOINTS = TYPES.join(",");
+
 /** Bouton « Pièces jointes (n) » d'une facture, d'un versement ou d'une dépense, avec sa fenêtre. */
 export function PiecesJointes({ type, cible, titre }: { type: PieceJointe["type"]; cible: string; titre: string }) {
   const { jointes, supabase, peutEcrire, estAdmin, moi, recharger, nom } = useData();
@@ -26,19 +42,7 @@ export function PiecesJointes({ type, cible, titre }: { type: PieceJointe["type"
     setBusy(true);
     setErr("");
     try {
-      for (const f of Array.from(fichiers)) {
-        if (f.size > MAX) throw new Error(`« ${f.name} » dépasse 10 Mo.`);
-        if (!f.size) throw new Error(`« ${f.name} » est vide.`);
-        if (!TYPES.includes(f.type)) throw new Error(`« ${f.name} » : seuls les PDF et les images (JPEG, PNG, WebP, HEIC) sont acceptés.`);
-        const chemin = `${type}/${cible}/${crypto.randomUUID()}-${nomSur(f.name)}`;
-        const envoi = await supabase.storage.from(DOSSIER).upload(chemin, f, { contentType: f.type, upsert: false });
-        if (envoi.error) throw new Error(`Envoi de « ${f.name} » impossible : ${envoi.error.message}`);
-        const { error } = await supabase.from("pieces_jointes").insert({ type, cible, nom: f.name.slice(0, 200), chemin, taille: f.size, mime: f.type, cree_par: moi.id });
-        if (error) {
-          await supabase.storage.from(DOSSIER).remove([chemin]);
-          throw new Error(`Enregistrement de « ${f.name} » impossible.`);
-        }
-      }
+      for (const f of Array.from(fichiers)) await joindre(supabase, type, cible, f, moi.id);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Envoi impossible.");
     } finally {
@@ -69,7 +73,7 @@ export function PiecesJointes({ type, cible, titre }: { type: PieceJointe["type"
   return (
     <>
       <Button small onClick={() => setOuvert(true)} title="Pièces jointes" aria-label={`Pièces jointes : ${liste.length}`}>
-        {liste.length ? `📎 ${liste.length}` : "📎"}
+        {liste.length ? `📎 ${liste.length} pièce${liste.length > 1 ? "s" : ""}` : "📎 Joindre"}
       </Button>
       {ouvert && (
         <Modal open onClose={() => setOuvert(false)} title={`Pièces jointes · ${titre}`}>

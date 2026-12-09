@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useData } from "./DataProvider";
+import { joindre, TYPES_JOINTS } from "./PiecesJointes";
 import { ErrorMsg, Field, FormActions, Modal } from "./ui";
 import { eur, date as fdate, messageErreur, STATUTS, today } from "@/lib/format";
 import { CATEGORIES, type Depense, type Dossier, type Facture, type Societe, type Statut } from "@/lib/types";
@@ -180,9 +181,10 @@ export function DepenseForm({ open, onClose, depense }: Base & { depense?: Depen
 
 /** Versement entre sociétés. Un versement de GROUPE PNC peut régler plusieurs factures d'un coup. */
 export function VersementForm({ open, onClose }: Base) {
-  const { supabase, factures, dossiers } = useData();
+  const { supabase, factures, dossiers, moi } = useData();
   const { busy, err, save } = useSave(onClose);
   const [v, setV] = useState({ date: today(), de: "PNC" as Societe, montant: "", note: "" });
+  const [justificatifs, setJustificatifs] = useState<File[]>([]);
   const [coche, setCoche] = useState<string[]>([]);
   const actifs = new Map(dossiers.filter((d) => d.statut !== "annule").map((d) => [d.id, d]));
   const aRegler = factures.filter((f) => !f.payee && actifs.has(f.dossier_id)).sort((a, b) => a.date.localeCompare(b.date));
@@ -193,15 +195,23 @@ export function VersementForm({ open, onClose }: Base) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (depasse) return;
-    save(() =>
-      supabase.rpc("enregistrer_versement", {
+    save(async () => {
+      const r = await supabase.rpc("enregistrer_versement", {
         p_date: v.date,
         p_de: v.de,
         p_montant: m,
         p_note: v.note,
         p_factures: v.de === "PNC" ? coche : [],
-      }),
-    );
+      });
+      if (r.error || !r.data) return r;
+      // Le versement est enregistré ; un justificatif refusé ne l'annule pas, il se rajoute ensuite.
+      try {
+        for (const f of justificatifs) await joindre(supabase, "versement", r.data as string, f, moi.id);
+      } catch (e) {
+        alert(`Versement enregistré, mais le justificatif n'a pas été joint : ${e instanceof Error ? e.message : "envoi impossible"} Vous pouvez le joindre depuis la liste.`);
+      }
+      return r;
+    });
   };
   return (
     <Modal open={open} onClose={onClose} title="Versement entre sociétés">
@@ -220,6 +230,9 @@ export function VersementForm({ open, onClose }: Base) {
         </Field>
         <Field label="Note (virement, chèque…)">
           <input className="inp" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
+        </Field>
+        <Field label="Justificatif (facultatif) : PDF ou image, 10 Mo au plus">
+          <input className="inp" type="file" multiple accept={TYPES_JOINTS} onChange={(e) => setJustificatifs(Array.from(e.target.files ?? []))} />
         </Field>
         {v.de === "PNC" && aRegler.length > 0 && (
           <fieldset className="mt-4">
