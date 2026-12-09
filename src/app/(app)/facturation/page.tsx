@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { PiecesJointes } from "@/components/PiecesJointes";
-import { Button, Card, Empty, ErrorMsg, ExportLink, Field, Table, Tag, useConfirm } from "@/components/ui";
+import { Big, Button, Card, Empty, ErrorMsg, ExportLink, Field, Table, Tag, useConfirm } from "@/components/ui";
 import { eur, date as fdate, today } from "@/lib/format";
 import { partDepenses, type Piece } from "@/lib/types";
 import { abandonner, annuler, emettre, etatService, preparer, reglerDepenses, type Etat, type Retour } from "./actions";
@@ -107,8 +107,75 @@ function Facturation() {
   // Encaissé = factures de dossier payées + part de dépenses si elle est marquée réglée.
   const encaisse = (p: Piece) => Math.round((factures.filter((f) => f.piece_id === p.id && f.payee).reduce((s, f) => s + f.montant, 0) + (p.depenses_reglees_le ? partDepenses(p) : 0)) * 100) / 100;
 
+  // L'en-tête : ce que GROUPE PNC doit sur les factures émises, et ce qu'il y a à faire.
+  const ouvertes = emises
+    .filter((p) => p.statut === "emise")
+    .map((p) => ({ p, reste: Math.round((p.total - encaisse(p)) * 100) / 100 }))
+    .filter((x) => x.reste > 0);
+  const enRetard = ouvertes.filter((x) => x.p.echeance && x.p.echeance < today()).sort((a, b) => (a.p.echeance ?? "").localeCompare(b.p.echeance ?? ""));
+  const somme = (l: { reste: number }[]) => l.reduce((s, x) => s + x.reste, 0);
+  const resteAFacturer = aFacturer.reduce((s, x) => s + x.reste, 0) + aRefacturer.reduce((s, x) => s + x.part, 0);
+  const pire = enRetard[0];
+
   return (
     <>
+      <Big
+        label="GROUPE PNC doit sur les factures émises"
+        sub={
+          ouvertes.length ? (
+            <>
+              sur {ouvertes.length} facture{ouvertes.length > 1 ? "s" : ""}
+              {enRetard.length > 0 && (
+                <>
+                  , dont <b className="font-semibold text-bad">{eur(somme(enRetard))} en retard</b>
+                </>
+              )}
+            </>
+          ) : (
+            "Aucune facture en attente de règlement."
+          )
+        }
+      >
+        {eur(somme(ouvertes))}
+      </Big>
+      {(pire || brouillons.length > 0 || resteAFacturer > 0) && (
+        <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {pire && (
+            <div className="kpi">
+              <span className="block text-sm text-mut">À relancer</span>
+              <b className="mt-1.5 block text-lg font-semibold">{pire.p.numero}</b>
+              <span className="block text-[15px] text-mut">
+                {eur(pire.reste)}, échue depuis {Math.round((Date.parse(today()) - Date.parse(pire.p.echeance!)) / 86400000)} j
+              </span>
+              <Button small className="mt-3" variant="danger" onClick={() => setEnvoi({ piece: pire.p, relance: true, reste: pire.reste })}>
+                Relancer
+              </Button>
+            </div>
+          )}
+          {brouillons.length > 0 && (
+            <div className="kpi">
+              <span className="block text-sm text-mut">{brouillons.length > 1 ? `${brouillons.length} brouillons à relire` : "Brouillon à relire"}</span>
+              <b className="mt-1.5 block text-lg font-semibold">{brouillons[0].titre}</b>
+              <span className="block text-[15px] text-mut">{eur(brouillons[0].total)}</span>
+              <a className="btn btn-s mt-3 inline-flex items-center" href="#brouillons">
+                Relire et émettre
+              </a>
+            </div>
+          )}
+          {resteAFacturer > 0 && (
+            <div className="kpi">
+              <span className="block text-sm text-mut">Reste à facturer</span>
+              <b className="mt-1.5 block text-lg font-semibold tabular-nums">{eur(resteAFacturer)}</b>
+              <span className="block text-[15px] text-mut">
+                {aFacturer.length} dossier{aFacturer.length > 1 ? "s" : ""}, {aRefacturer.length} dépense{aRefacturer.length > 1 ? "s" : ""} à 50 %
+              </span>
+              <a className="btn btn-s mt-3 inline-flex items-center" href="#preparer">
+                Préparer
+              </a>
+            </div>
+          )}
+        </div>
+      )}
       {etat && etat.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm">{etat.message}</p>}
       {etat?.relie && (
         <p className="mb-3 text-sm text-mut">
@@ -126,6 +193,9 @@ function Facturation() {
       )}
       {msg && (msg.ok ? msg.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm font-semibold">{msg.message}</p> : <ErrorMsg>{msg.message}</ErrorMsg>)}
 
+      {brouillons.length > 0 && (
+        <div id="brouillons" className="scroll-mt-4" />
+      )}
       {brouillons.length > 0 && (
         <Card title="Brouillons à relire">
           <p className="mb-2 text-sm text-mut">Un brouillon n’a pas de numéro : ouvrez l’aperçu, puis émettez ou abandonnez.</p>
@@ -161,6 +231,7 @@ function Facturation() {
         </Card>
       )}
 
+      <div id="preparer" className="scroll-mt-4" />
       <Card title="Préparer une facture pour GROUPE PNC">
         <div className="flex flex-wrap items-end gap-3">
           <label className="block">
@@ -279,11 +350,11 @@ function Facturation() {
                     {annulee ? (
                       <Tag>Annulée par l’avoir {p.avoir_numero}</Tag>
                     ) : soldee ? (
-                      <Tag>Payée</Tag>
+                      <Tag ton="ok">Payée</Tag>
                     ) : (
                       <>
-                        <Tag>{e > 0 ? `Encaissé ${eur(e)} sur ${eur(p.total)}` : "À encaisser"}</Tag>
-                        {retard > 0 && <span className="ml-1.5 text-sm font-semibold text-bad">en retard de {retard} j</span>}
+                        {retard > 0 ? <Tag ton="bad">En retard de {retard} j</Tag> : <Tag ton="info">{e > 0 ? `${eur(e)} reçus sur ${eur(p.total)}` : "À encaisser"}</Tag>}
+                        {retard > 0 && e > 0 && <span className="ml-1.5 text-sm text-mut">{eur(e)} reçus</span>}
                       </>
                     )}
                     {!annulee && part > 0 && (

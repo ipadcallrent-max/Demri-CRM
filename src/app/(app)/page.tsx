@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DepenseForm, DossierForm } from "@/components/forms";
 import { Big, Button, Card, Empty, Kpi, Table, Tag } from "@/components/ui";
-import { dateHeure, eur, date as fdate, phraseSolde, statut } from "@/lib/format";
+import { dateHeure, eur, date as fdate, statut, titreSolde } from "@/lib/format";
 
 export default function Accueil() {
   const { dossiers, depenses, journal, solde, charge, peutEcrire, nom } = useData();
@@ -24,8 +24,18 @@ export default function Accueil() {
 
   return (
     <>
-      <Big label="Solde entre les deux sociétés" sub="Dossiers non payés + dépenses partagées − versements. Détail dans « Solde ».">
-        {phraseSolde(s.solde).texte}
+      <Big
+        label={titreSolde(s.solde).qui}
+        sub={
+          <>
+            Dossiers non payés + dépenses partagées − versements.{" "}
+            <Link href="/solde" className="underline">
+              Voir le détail
+            </Link>
+          </>
+        }
+      >
+        {titreSolde(s.solde).montant}
       </Big>
 
       {vide && (
@@ -62,7 +72,7 @@ export default function Accueil() {
                     <Link href={`/dossiers/${d.id}`}>{d.client}</Link>
                   </td>
                   <td>
-                    <Tag>{statut(d.statut)}</Tag>
+                    <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag>
                   </td>
                   <td className="n">{eur(d.reste_du)}</td>
                 </tr>

@@ -50,7 +50,7 @@ export default function FicheDossier() {
           <div>
             <h2 className="text-xl font-bold">{d.client}</h2>
             <p className="text-sm text-mut">
-              <Tag>{statut(d.statut)}</Tag> · créé le {dateHeure(d.cree_le)} par {nom(d.cree_par)}
+              <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag> · créé le {dateHeure(d.cree_le)} par {nom(d.cree_par)}
               {d.modifie_le && ` · modifié le ${dateHeure(d.modifie_le)} par ${nom(d.modifie_par)}`}
             </p>
             {d.note && <p className="mt-2 whitespace-pre-wrap">{d.note}</p>}
@@ -110,7 +110,7 @@ export default function FicheDossier() {
                   <b>{f.numero}</b>
                   <span className="text-sm text-mut">{fdate(f.date)}</span>
                   <span className="tabular-nums">{eur(f.montant)}</span>
-                  <Tag>{f.payee ? `Payée${f.date_paiement ? ` le ${fdate(f.date_paiement)}` : ""}` : "À encaisser"}</Tag>
+                  <Tag ton={f.payee ? "ok" : "info"}>{f.payee ? `Payée${f.date_paiement ? ` le ${fdate(f.date_paiement)}` : ""}` : "À encaisser"}</Tag>
                   {f.piece_id && (
                     <a className="text-sm underline" href={`/facturation/${f.piece_id}/pdf`} target="_blank" rel="noopener">
                       PDF

@@ -7,7 +7,7 @@ export function Card({ title, action, children, className = "" }: { title?: stri
     <section className={`card ${className}`}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="text-base font-bold">{title}</h2>}
+          {title && <h2 className="text-lg font-semibold">{title}</h2>}
           {action}
         </div>
       )}
@@ -19,24 +19,25 @@ export function Card({ title, action, children, className = "" }: { title?: stri
 export function Kpi({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="kpi">
-      <b className="block text-xl tabular-nums">{value}</b>
-      <span className="text-xs text-mut">{label}</span>
+      <span className="block text-sm text-mut">{label}</span>
+      <b className="mt-1 block text-xl font-semibold tabular-nums">{value}</b>
     </div>
   );
 }
 
-export function Big({ label, children, sub }: { label: string; children: React.ReactNode; sub?: string }) {
+export function Big({ label, children, sub }: { label: string; children: React.ReactNode; sub?: React.ReactNode }) {
   return (
     <div className="big">
-      <small className="opacity-85">{label}</small>
-      <b className="my-1 block text-2xl sm:text-3xl">{children}</b>
-      {sub && <small className="opacity-85">{sub}</small>}
+      <span className="block text-[15px] text-mut">{label}</span>
+      <b className="big-n mt-1.5 block">{children}</b>
+      {sub && <span className="mt-3 block text-[15px] text-mut">{sub}</span>}
     </div>
   );
 }
 
-export function Tag({ children }: { children: React.ReactNode }) {
-  return <span className="tag">{children}</span>;
+/** Pastille d'état. La couleur dit l'état : vert réglé, rouge en retard, bleu en attente. */
+export function Tag({ children, ton }: { children: React.ReactNode; ton?: "ok" | "bad" | "info" }) {
+  return <span className={`tag ${ton ? `tag-${ton}` : ""}`}>{children}</span>;
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {

@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   return (
     <DataProvider moi={moi}>
-      <div className="mx-auto max-w-[1100px] px-4 pt-4 pb-16">
+      <div className="mx-auto max-w-[1120px] px-4 pt-5 pb-16 sm:px-7">
         <Nav />
         <main>{children}</main>
       </div>

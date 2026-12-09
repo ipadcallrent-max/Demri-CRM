@@ -49,3 +49,11 @@ export const nomSur = (nom: string) =>
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(-80) || "fichier";
+
+/** Le solde en « qui doit » + un montant, pour l'en-tête en grand chiffre. */
+export function titreSolde(solde: number): { qui: string; montant: string } {
+  const r = Math.round(solde * 100) / 100;
+  if (r > 0) return { qui: "GROUPE PNC doit à CELAVIV", montant: eur(r) };
+  if (r < 0) return { qui: "CELAVIV doit à GROUPE PNC", montant: eur(-r) };
+  return { qui: "Entre CELAVIV et GROUPE PNC", montant: "Comptes à jour" };
+}

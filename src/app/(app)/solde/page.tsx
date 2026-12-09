@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useData } from "@/components/DataProvider";
 import { Big, Button, Card, Empty, Table } from "@/components/ui";
-import { dateHeure, eur, phraseSolde } from "@/lib/format";
+import { dateHeure, eur, titreSolde } from "@/lib/format";
 
 export default function Solde() {
   const { solde, charge } = useData();
@@ -19,7 +19,9 @@ export default function Solde() {
 
   return (
     <>
-      <Big label={`Résultat au ${dateHeure(new Date().toISOString())}`}>{phraseSolde(s.solde).texte}</Big>
+      <Big label={titreSolde(s.solde).qui} sub={`Résultat au ${dateHeure(new Date().toISOString())}`}>
+        {titreSolde(s.solde).montant}
+      </Big>
       <Card title="Détail du calcul" action={<Button className="no-print" small onClick={() => window.print()}>Imprimer ou PDF</Button>}>
         <Table heads={["", "Poste", "Montant"]} nums={[2]}>
           {lignes.map(([k, l, v, signe]) => (
