@@ -7,7 +7,7 @@ import { useData } from "@/components/DataProvider";
 import { Button, Card, Empty, ErrorMsg, Field, Table, Tag, useConfirm } from "@/components/ui";
 import { eur, date as fdate } from "@/lib/format";
 import type { Piece } from "@/lib/types";
-import { abandonner, emettre, etatService, preparer, type Retour } from "./actions";
+import { abandonner, emettre, etatService, preparer, type Etat, type Retour } from "./actions";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const nomMois = (m: string) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
@@ -20,7 +20,7 @@ function Facturation() {
   const [titre, setTitre] = useState("");
   const [msg, setMsg] = useState<Retour | null>(null);
   const [occupe, setOccupe] = useState("");
-  const [etat, setEtat] = useState<{ relie: boolean; pret: boolean; message: string } | null>(null);
+  const [etat, setEtat] = useState<Etat | null>(null);
   const confirm = useConfirm();
 
   useEffect(() => {
@@ -87,6 +87,7 @@ function Facturation() {
       const r = await f();
       setMsg(r);
       await recharger();
+      etatService().then(setEtat);
       return r;
     } finally {
       setOccupe("");
@@ -104,6 +105,20 @@ function Facturation() {
   return (
     <>
       {etat && etat.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm">{etat.message}</p>}
+      {etat?.relie && (
+        <p className="mb-3 text-sm text-mut">
+          {etat.prochain && (
+            <>
+              La prochaine facture émise portera le numéro <b className="text-tx">{etat.prochain}</b>, attribué automatiquement.{" "}
+            </>
+          )}
+          {etat.reglages && (
+            <a className="underline" href={etat.reglages} target="_blank" rel="noopener">
+              Changer le numéro de départ, le préfixe ou la fiche de la société
+            </a>
+          )}
+        </p>
+      )}
       {msg && (msg.ok ? msg.message && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm font-semibold">{msg.message}</p> : <ErrorMsg>{msg.message}</ErrorMsg>)}
 
       {brouillons.length > 0 && (

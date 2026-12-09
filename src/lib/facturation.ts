@@ -23,6 +23,8 @@ const base = () => (process.env.FACTURATION_URL ?? "").trim().replace(/\/+$/, ""
 const cle = () => (process.env.FACTURATION_API_KEY ?? "").trim();
 
 export const configure = () => Boolean(base() && cle());
+/** L'adresse du service, pour y envoyer l'utilisateur régler une société. */
+export const adresseService = () => base();
 
 export async function appel<T>(method: "GET" | "POST" | "DELETE", chemin: string, corps?: unknown, cleUnique?: string): Promise<T> {
   if (!configure()) throw new FacturationError("Le service de facturation n'est pas encore relié à ce CRM (réglages FACTURATION_URL et FACTURATION_API_KEY).");
@@ -51,14 +53,14 @@ export async function appel<T>(method: "GET" | "POST" | "DELETE", chemin: string
   return (await r.json()) as T;
 }
 
-type Emetteur = { id: string; name: string; ready: boolean; missing: string[] };
+type Emetteur = { id: string; name: string; ready: boolean; missing: string[]; next_invoice_number?: string | null };
 let parties: { emetteur: Emetteur; client: string; lu: number } | null = null;
 
 const pareil = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** La société émettrice (CELAVIV) et le client (GROUPE PNC) dans le service. */
-export async function lireParties(): Promise<{ emetteur: Emetteur; client: string }> {
-  if (parties && Date.now() - parties.lu < 60_000) return parties;
+export async function lireParties(frais = false): Promise<{ emetteur: Emetteur; client: string }> {
+  if (!frais && parties && Date.now() - parties.lu < 60_000) return parties;
   const nomEmetteur = process.env.FACTURATION_EMETTEUR ?? "CELAVIV";
   const nomClient = process.env.FACTURATION_CLIENT ?? "GROUPE PNC";
   const [emetteurs, clients] = await Promise.all([

@@ -3,12 +3,36 @@
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DepenseForm } from "@/components/forms";
-import { Button, Card, Empty, ErrorMsg, Kpi, Table, Tag, useConfirm, ExportLink } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorMsg,
+  Kpi,
+  Table,
+  Tag,
+  useConfirm,
+  ExportLink,
+} from "@/components/ui";
 import { eur, date as fdate, messageErreur, SOCIETE } from "@/lib/format";
 import type { Depense } from "@/lib/types";
 
 export default function Depenses() {
-  const { depenses, solde, charge, peutEcrire, estAdmin, supabase, recharger, nom } = useData();
+  const {
+    depenses,
+    pieces,
+    solde,
+    charge,
+    peutEcrire,
+    estAdmin,
+    supabase,
+    recharger,
+    nom,
+  } = useData();
+  const [filtre, setFiltre] = useState<
+    "toutes" | "a_refacturer" | "refacturees"
+  >("toutes");
+  const [page, setPage] = useState(0);
   const [form, setForm] = useState<Depense | "new" | null>(null);
   const [err, setErr] = useState("");
   const confirm = useConfirm();
@@ -16,10 +40,41 @@ export default function Depenses() {
   const s = solde!;
 
   const parCat = Object.entries(
-    depenses.reduce<Record<string, number>>((a, x) => ((a[x.categorie] = (a[x.categorie] ?? 0) + x.montant), a), {}),
+    depenses.reduce<Record<string, number>>(
+      (a, x) => ((a[x.categorie] = (a[x.categorie] ?? 0) + x.montant), a),
+      {},
+    ),
   ).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...parCat.map((x) => x[1]));
-  const liste = [...depenses].sort((a, b) => b.date.localeCompare(a.date) || b.cree_le.localeCompare(a.cree_le));
+  // Refacturée = sa moitié figure sur une facture émise à GROUPE PNC.
+  const emise = (x: Depense) =>
+    x.piece_id
+      ? (pieces.find((p) => p.id === x.piece_id && p.statut === "emise") ??
+        null)
+      : null;
+  const aRefacturer = depenses.filter(
+    (x) => x.paye_par === "CELAVIV" && !emise(x),
+  );
+  const refacturees = depenses.filter((x) => emise(x));
+  const choix =
+    filtre === "a_refacturer"
+      ? aRefacturer
+      : filtre === "refacturees"
+        ? refacturees
+        : depenses;
+  const liste = [...choix].sort(
+    (a, b) =>
+      b.date.localeCompare(a.date) || b.cree_le.localeCompare(a.cree_le),
+  );
+  const PAR_PAGE = 25;
+  const pages = Math.max(1, Math.ceil(liste.length / PAR_PAGE));
+  const p = Math.min(page, pages - 1);
+  const visibles = liste.slice(p * PAR_PAGE, (p + 1) * PAR_PAGE);
+  const FILTRES = [
+    ["toutes", `Toutes (${depenses.length})`],
+    ["a_refacturer", `À refacturer (${aRefacturer.length})`],
+    ["refacturees", `Refacturées (${refacturees.length})`],
+  ] as const;
 
   return (
     <>
@@ -29,9 +84,7 @@ export default function Depenses() {
             Nouvelle dépense
           </Button>
         )}
-        <ExportLink table="depenses">
-          Export CSV
-        </ExportLink>
+        <ExportLink table="depenses">Export CSV</ExportLink>
       </div>
       <div className="mb-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <Kpi label="Total des dépenses" value={eur(s.depenses_total)} />
@@ -45,7 +98,11 @@ export default function Depenses() {
             {parCat.map(([c, m]) => (
               <li key={c} className="flex items-center gap-2 text-sm">
                 <span className="w-28 shrink-0">{c}</span>
-                <span className="h-2 rounded bg-gold" style={{ width: `${Math.max(3, (m / max) * 55)}%` }} aria-hidden />
+                <span
+                  className="h-2 rounded bg-gold"
+                  style={{ width: `${Math.max(3, (m / max) * 55)}%` }}
+                  aria-hidden
+                />
                 <span className="tabular-nums">{eur(m)}</span>
               </li>
             ))}
@@ -53,53 +110,126 @@ export default function Depenses() {
         </Card>
       )}
       <Card>
+        <div
+          className="no-print mb-3 flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Filtrer les dépenses"
+        >
+          {FILTRES.map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              className={`navlink ${filtre === k ? "on" : ""}`}
+              aria-pressed={filtre === k}
+              onClick={() => {
+                setFiltre(k);
+                setPage(0);
+              }}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
         <ErrorMsg>{err}</ErrorMsg>
         {liste.length ? (
-          <Table heads={["Date", "Catégorie", "Libellé", "Payé par", "Montant", ""]} nums={[4]}>
-            {liste.map((x) => (
-              <tr key={x.id}>
-                <td className="whitespace-nowrap">{fdate(x.date)}</td>
-                <td>
-                  <Tag>{x.categorie}</Tag>
-                </td>
-                <td>
-                  {x.libelle}
-                  <div className="text-xs text-mut">{nom(x.cree_par)}</div>
-                </td>
-                <td className="whitespace-nowrap">{SOCIETE[x.paye_par]}</td>
-                <td className="n">{eur(x.montant)}</td>
-                <td className="n">
-                  {peutEcrire && (
-                    <span className="inline-flex gap-1.5">
-                      <Button small onClick={() => setForm(x)}>
-                        Modifier
-                      </Button>
-                      {estAdmin && (
-                        <Button
-                          small
-                          variant="danger"
-                          onClick={() =>
-                            confirm.ask(`Supprimer la dépense « ${x.libelle} » ?`, async () => {
-                              const { error } = await supabase.from("depenses").update({ supprime_le: new Date().toISOString() }).eq("id", x.id);
-                              setErr(error ? messageErreur(error) : "");
-                              await recharger();
-                            })
-                          }
-                        >
-                          Suppr.
+          <Table
+            heads={["Date", "Catégorie", "Libellé", "Payé par", "Montant", ""]}
+            nums={[4]}
+          >
+            {visibles.map((x) => {
+              const fac = emise(x);
+              return (
+                <tr key={x.id} className={fac ? "text-mut" : ""}>
+                  <td className="whitespace-nowrap">{fdate(x.date)}</td>
+                  <td>
+                    <Tag>{x.categorie}</Tag>
+                  </td>
+                  <td>
+                    {x.libelle}
+                    <div className="text-xs text-mut">{nom(x.cree_par)}</div>
+                    {fac && (
+                      <a
+                        className="text-xs underline"
+                        href={`/facturation/${fac.id}/pdf`}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        Refacturée à 50 % sur {fac.numero}
+                      </a>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">{SOCIETE[x.paye_par]}</td>
+                  <td className="n">{eur(x.montant)}</td>
+                  <td className="n">
+                    {peutEcrire && !fac && (
+                      <span className="inline-flex gap-1.5">
+                        <Button small onClick={() => setForm(x)}>
+                          Modifier
                         </Button>
-                      )}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
+                        {estAdmin && (
+                          <Button
+                            small
+                            variant="danger"
+                            onClick={() =>
+                              confirm.ask(
+                                `Supprimer la dépense « ${x.libelle} » ?`,
+                                async () => {
+                                  const { error } = await supabase
+                                    .from("depenses")
+                                    .update({
+                                      supprime_le: new Date().toISOString(),
+                                    })
+                                    .eq("id", x.id);
+                                  setErr(error ? messageErreur(error) : "");
+                                  await recharger();
+                                },
+                              )
+                            }
+                          >
+                            Suppr.
+                          </Button>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </Table>
         ) : (
-          <Empty>Aucune dépense pour l’instant.</Empty>
+          <Empty>
+            {filtre === "toutes"
+              ? "Aucune dépense pour l’instant."
+              : filtre === "a_refacturer"
+                ? "Tout est refacturé."
+                : "Aucune dépense refacturée pour l’instant."}
+          </Empty>
+        )}
+        {pages > 1 && (
+          <div className="no-print mt-3 flex items-center justify-between gap-2 text-sm">
+            <Button small disabled={p === 0} onClick={() => setPage(p - 1)}>
+              ← Précédentes
+            </Button>
+            <span className="text-mut">
+              Page {p + 1} sur {pages}
+            </span>
+            <Button
+              small
+              disabled={p >= pages - 1}
+              onClick={() => setPage(p + 1)}
+            >
+              Suivantes →
+            </Button>
+          </div>
         )}
       </Card>
-      {form && <DepenseForm open depense={form === "new" ? undefined : form} onClose={() => setForm(null)} />}
+      {form && (
+        <DepenseForm
+          open
+          depense={form === "new" ? undefined : form}
+          onClose={() => setForm(null)}
+        />
+      )}
       {confirm.node}
     </>
   );

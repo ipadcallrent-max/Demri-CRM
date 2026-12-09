@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreDocument, FacturationError, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
+import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreDocument, FacturationError, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
 import { createClient } from "@/lib/supabase/server";
 import type { Depense, Dossier, Facture, FacturePaiement, LignePiece, Piece } from "@/lib/types";
 
@@ -179,14 +179,17 @@ export async function synchroniserPaiements(): Promise<Retour> {
   }
 }
 
-export async function etatService(): Promise<{ relie: boolean; pret: boolean; message: string }> {
+export type Etat = { relie: boolean; pret: boolean; message: string; prochain?: string | null; reglages?: string };
+
+export async function etatService(): Promise<Etat> {
   try {
     await session(false);
     if (!configure()) return { relie: false, pret: false, message: "Le service de facturation n'est pas encore relié à ce CRM." };
-    const { emetteur } = await lireParties();
+    const { emetteur } = await lireParties(true);
+    const reglages = `${adresseService()}/societes/${emetteur.id}`;
     return emetteur.ready
-      ? { relie: true, pret: true, message: "" }
-      : { relie: true, pret: false, message: `La fiche de ${emetteur.name} est incomplète dans le service de facturation (${emetteur.missing.join(", ")}) : les brouillons se préparent, mais l'émission attendra.` };
+      ? { relie: true, pret: true, message: "", prochain: emetteur.next_invoice_number ?? null, reglages }
+      : { relie: true, pret: false, message: `La fiche de ${emetteur.name} est incomplète dans le service de facturation (${emetteur.missing.join(", ")}) : les brouillons se préparent, mais l'émission attendra.`, prochain: emetteur.next_invoice_number ?? null, reglages };
   } catch (e) {
     return { relie: false, pret: false, message: e instanceof FacturationError ? e.message : "Service de facturation injoignable." };
   }
