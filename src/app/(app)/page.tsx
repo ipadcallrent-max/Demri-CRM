@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DepenseForm, DossierForm } from "@/components/forms";
-import { Big, Button, Card, Empty, Kpi, Table } from "@/components/ui";
-import { dateHeure, eur, date as fdate, phraseSolde } from "@/lib/format";
+import { Big, Button, Card, Empty, Kpi, Table, Tag } from "@/components/ui";
+import { dateHeure, eur, date as fdate, statut, titreSolde } from "@/lib/format";
 
 export default function Accueil() {
   const { dossiers, depenses, journal, solde, charge, peutEcrire, nom } = useData();
@@ -16,14 +16,26 @@ export default function Accueil() {
 
   const actifs = dossiers.filter((d) => d.statut !== "annule");
   const enCours = actifs.filter((d) => d.statut === "en_cours");
+  // Tout dossier qui n'est pas soldé, en cours ou terminé : c'est ce qu'il reste à suivre.
+  const aEncaisser = actifs.filter((d) => d.reste_du > 0).sort((a, b) => b.reste_du - a.reste_du);
   const s = solde!;
   const total = (k: "montant" | "encaisse") => actifs.reduce((t, d) => t + d[k], 0);
   const vide = !dossiers.length && !depenses.length;
 
   return (
     <>
-      <Big label="Solde entre les deux sociétés" sub="Dossiers non payés + dépenses partagées − versements. Détail dans « Solde ».">
-        {phraseSolde(s.solde).texte}
+      <Big
+        label={titreSolde(s.solde).qui}
+        sub={
+          <>
+            Dossiers non payés + dépenses partagées − versements.{" "}
+            <Link href="/solde" className="underline">
+              Voir le détail
+            </Link>
+          </>
+        }
+      >
+        {titreSolde(s.solde).montant}
       </Big>
 
       {vide && (
@@ -51,23 +63,23 @@ export default function Accueil() {
       </div>
 
       <div className="grid gap-3.5 md:grid-cols-2">
-        <Card title="Dossiers en cours" action={<Link href="/dossiers" className="text-sm underline">Tous les dossiers</Link>}>
-          {enCours.length ? (
-            <Table heads={["Client", "Reste dû"]} nums={[1]}>
-              {[...enCours]
-                .sort((a, b) => b.reste_du - a.reste_du)
-                .slice(0, 8)
-                .map((d) => (
-                  <tr key={d.id} className="clic" onClick={() => router.push(`/dossiers/${d.id}`)}>
-                    <td>
-                      <Link href={`/dossiers/${d.id}`}>{d.client}</Link>
-                    </td>
-                    <td className="n">{eur(d.reste_du)}</td>
-                  </tr>
-                ))}
+        <Card title="Dossiers à encaisser" action={<Link href="/dossiers" className="text-sm underline">Tous les dossiers</Link>}>
+          {aEncaisser.length ? (
+            <Table heads={["Client", "État", "Reste dû"]} nums={[2]}>
+              {aEncaisser.slice(0, 8).map((d) => (
+                <tr key={d.id} className="clic" onClick={() => router.push(`/dossiers/${d.id}`)}>
+                  <td>
+                    <Link href={`/dossiers/${d.id}`}>{d.client}</Link>
+                  </td>
+                  <td>
+                    <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag>
+                  </td>
+                  <td className="n">{eur(d.reste_du)}</td>
+                </tr>
+              ))}
             </Table>
           ) : (
-            <Empty>Aucun dossier en cours.</Empty>
+            <Empty>Aucun dossier à encaisser.</Empty>
           )}
         </Card>
         <Card title="Dernières dépenses" action={<Link href="/depenses" className="text-sm underline">Toutes les dépenses</Link>}>

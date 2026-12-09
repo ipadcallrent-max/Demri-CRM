@@ -1,4 +1,7 @@
 import type { Metadata, Viewport } from "next";
+// Polices servies par le site lui-même (aucun appel à un service extérieur).
+import "@fontsource-variable/inter";
+import "@fontsource-variable/space-grotesk";
 import "./globals.css";
 
 export const metadata: Metadata = {

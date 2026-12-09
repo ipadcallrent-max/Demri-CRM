@@ -40,3 +40,31 @@ export function messageErreur(e: { message?: string; code?: string } | null): st
   if (e.code === "42501" && e.message?.includes("row-level")) return "Action refusée : vos droits ne le permettent pas.";
   return e.message ?? "Enregistrement impossible, réessayez.";
 }
+
+/** Nom de fichier sans rien qui gêne dans une adresse ; l'original reste affiché à l'écran. */
+export const nomSur = (nom: string) =>
+  nom
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(-80) || "fichier";
+
+/** Le solde en « qui doit » + un montant, pour l'en-tête en grand chiffre. */
+export function titreSolde(solde: number): { qui: string; montant: string } {
+  const r = Math.round(solde * 100) / 100;
+  if (r > 0) return { qui: "GROUPE PNC doit à CELAVIV", montant: eur(r) };
+  if (r < 0) return { qui: "CELAVIV doit à GROUPE PNC", montant: eur(-r) };
+  return { qui: "Entre CELAVIV et GROUPE PNC", montant: "Comptes à jour" };
+}
+
+/** « Tobias Demri » → « TD ». */
+export const initiales = (nom: string) =>
+  nom
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((m) => m[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "?";

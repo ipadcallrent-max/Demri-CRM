@@ -56,7 +56,7 @@ export default function Dossiers() {
                     </Link>
                   </td>
                   <td>
-                    <Tag>{statut(d.statut)}</Tag>
+                    <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag>
                   </td>
                   <td className="n">{eur(d.montant)}</td>
                   <td className="n">{eur(d.facture)}</td>

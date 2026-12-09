@@ -35,6 +35,7 @@ export type Facture = Trace & {
   payee: boolean;
   date_paiement: string | null;
   versement_id: string | null;
+  piece_id: string | null;
 };
 
 export type Depense = Trace & {
@@ -44,6 +45,7 @@ export type Depense = Trace & {
   libelle: string;
   montant: number;
   paye_par: Societe;
+  piece_id: string | null;
 };
 
 export type Versement = Trace & {
@@ -70,3 +72,31 @@ export type Solde = {
 };
 
 export type Journal = { id: number; le: string; utilisateur: string | null; description: string };
+
+export type LignePiece = { type: "dossier" | "depense"; id: string; montant: number };
+export type Piece = {
+  id: string;
+  statut: "brouillon" | "emise" | "annulee";
+  numero: string | null;
+  date: string | null;
+  titre: string | null;
+  total: number;
+  lignes: LignePiece[];
+  cree_par: string | null;
+  cree_le: string;
+  emise_le: string | null;
+  echeance: string | null;
+  avoir_numero: string | null;
+  depenses_reglees_le: string | null;
+  depenses_reglement_saisi_le: string | null;
+  depenses_paiement_id: string | null;
+  depenses_paiement_date: string | null;
+  envoyee_le: string | null;
+  relances: number;
+  relancee_le: string | null;
+};
+export type PieceJointe = { id: string; type: "facture" | "versement" | "depense" | "piece"; cible: string; nom: string; chemin: string; taille: number; mime: string | null; cree_par: string | null; cree_le: string };
+export type Destinataires = { email: string; copie: string; whatsapp: string };
+/** La part de dépenses refacturées d'une pièce (0 s'il n'y en a pas). */
+export const partDepenses = (p: Pick<Piece, "lignes">) => Math.round(p.lignes.filter((l) => l.type === "depense").reduce((s, l) => s + Number(l.montant) * 100, 0)) / 100;
+export type FacturePaiement = { facture_id: string; paiement_id: string; montant: number; date: string };

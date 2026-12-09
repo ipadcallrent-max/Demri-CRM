@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DossierForm, FactureForm } from "@/components/forms";
+import { PiecesJointes } from "@/components/PiecesJointes";
 import { Button, Card, Empty, ErrorMsg, Kpi, Tag, useConfirm } from "@/components/ui";
 import { dateHeure, eur, date as fdate, messageErreur, statut } from "@/lib/format";
 import type { Facture } from "@/lib/types";
@@ -49,7 +50,7 @@ export default function FicheDossier() {
           <div>
             <h2 className="text-xl font-bold">{d.client}</h2>
             <p className="text-sm text-mut">
-              <Tag>{statut(d.statut)}</Tag> · créé le {dateHeure(d.cree_le)} par {nom(d.cree_par)}
+              <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag> · créé le {dateHeure(d.cree_le)} par {nom(d.cree_par)}
               {d.modifie_le && ` · modifié le ${dateHeure(d.modifie_le)} par ${nom(d.modifie_par)}`}
             </p>
             {d.note && <p className="mt-2 whitespace-pre-wrap">{d.note}</p>}
@@ -88,7 +89,18 @@ export default function FicheDossier() {
         <ErrorMsg>{err}</ErrorMsg>
       </Card>
 
-      <Card title="Factures" action={peutEcrire && <Button variant="primary" onClick={() => setFac("new")}>Ajouter une facture</Button>}>
+      <Card title="Factures" action={
+          peutEcrire && (
+            <span className="flex flex-wrap gap-2">
+              {d.statut !== "annule" && d.montant > d.facture && (
+                <Link href={`/facturation?dossier=${d.id}`} className="btn btn-p inline-flex items-center">
+                  Facturer ce dossier
+                </Link>
+              )}
+              <Button onClick={() => setFac("new")}>Saisir une facture à la main</Button>
+            </span>
+          )
+        }>
         {fs.length ? (
           <ul className="divide-y divide-bd">
             {fs.map((f) => {
@@ -98,17 +110,25 @@ export default function FicheDossier() {
                   <b>{f.numero}</b>
                   <span className="text-sm text-mut">{fdate(f.date)}</span>
                   <span className="tabular-nums">{eur(f.montant)}</span>
-                  <Tag>{f.payee ? `Payée${f.date_paiement ? ` le ${fdate(f.date_paiement)}` : ""}` : "À encaisser"}</Tag>
+                  <Tag ton={f.payee ? "ok" : "info"}>{f.payee ? `Payée${f.date_paiement ? ` le ${fdate(f.date_paiement)}` : ""}` : "À encaisser"}</Tag>
+                  {f.piece_id && (
+                    <a className="text-sm underline" href={`/facturation/${f.piece_id}/pdf`} target="_blank" rel="noopener">
+                      PDF
+                    </a>
+                  )}
+                  <PiecesJointes type="facture" cible={f.id} titre={`facture ${f.numero}`} />
                   {v && <span className="text-xs text-mut">via versement du {fdate(v.date)} ({eur(v.montant)})</span>}
                   {peutEcrire && (
                     <span className="ml-auto flex flex-wrap gap-1.5">
                       <Button small onClick={() => run(supabase.from("factures").update({ payee: !f.payee }).eq("id", f.id))}>
                         {f.payee ? "Marquer non payée" : "Marquer payée"}
                       </Button>
-                      <Button small onClick={() => setFac(f)}>
-                        Modifier
-                      </Button>
-                      {estAdmin && (
+                      {!f.piece_id && (
+                        <Button small onClick={() => setFac(f)}>
+                          Modifier
+                        </Button>
+                      )}
+                      {estAdmin && !f.piece_id && (
                         <Button small variant="danger" onClick={() => confirm.ask(`Supprimer la facture ${f.numero} ?`, () => run(supabase.from("factures").update({ supprime_le: new Date().toISOString() }).eq("id", f.id)))}>
                           Supprimer
                         </Button>
