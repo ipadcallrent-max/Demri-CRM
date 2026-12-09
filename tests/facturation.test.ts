@@ -288,6 +288,11 @@ describe("pièces jointes", () => {
     await db.query(read("supabase/migrations/20261209000300_pieces_jointes.sql"));
   });
 
+  it("le badge du compte montre les initiales", async () => {
+    const { initiales } = await import("../src/lib/format");
+    expect([initiales("Tobias Demri"), initiales("  hayim  "), initiales("Jean de la Tour"), initiales("")]).toEqual(["TD", "H", "JD", "?"]);
+  });
+
   it("le nom rangé dans le stockage ne garde que des caractères sûrs", async () => {
     const { nomSur } = await import("../src/lib/format");
     expect(nomSur("Relevé de compte (déc.) №3.PDF")).toBe("Releve-de-compte-dec.-3.PDF");

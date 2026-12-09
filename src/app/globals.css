@@ -88,6 +88,12 @@ body {
   .navlink { padding: 11px 15px; border-radius: 999px; color: var(--mut); font-weight: 500; font-size: 15px; white-space: nowrap; }
   .navlink:hover { color: var(--tx); }
   .navlink.on { background: var(--tx); color: var(--bg); }
+  .badge { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; background: var(--card); color: var(--tx); font-weight: 600; font-size: 15px; cursor: pointer; list-style: none; user-select: none; }
+  .badge::-webkit-details-marker { display: none; }
+  .badge.on, details[open] > .badge { background: var(--tx); color: var(--bg); }
+  .menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; min-width: 230px; padding: 8px; border-radius: 16px; background: var(--card); box-shadow: 0 12px 32px rgba(10, 20, 15, .16), 0 0 0 1px var(--bd); }
+  .menu-item { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 500; background: none; border: 0; color: var(--tx); cursor: pointer; }
+  .menu-item:hover, .menu-item[aria-current="page"] { background: var(--soft); }
 }
 
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }

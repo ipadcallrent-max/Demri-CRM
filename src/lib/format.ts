@@ -57,3 +57,14 @@ export function titreSolde(solde: number): { qui: string; montant: string } {
   if (r < 0) return { qui: "CELAVIV doit à GROUPE PNC", montant: eur(-r) };
   return { qui: "Entre CELAVIV et GROUPE PNC", montant: "Comptes à jour" };
 }
+
+/** « Tobias Demri » → « TD ». */
+export const initiales = (nom: string) =>
+  nom
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((m) => m[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "?";
