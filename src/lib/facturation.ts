@@ -14,6 +14,7 @@ export type DocumentService = {
   status: string;
   number: string | null;
   issue_date: string | null;
+  due_date?: string | null;
   total_gross: string;
   total_net: string;
   total_tax: string;
@@ -96,6 +97,8 @@ export async function creerBrouillon(p: { titre: string; lignes: LigneService[];
 
 export const lireDocument = (id: string) => appel<DocumentService>("GET", `/documents/${id}`);
 export const emettreDocument = (id: string) => appel<DocumentService>("POST", `/documents/${id}/issue`, {});
+/** Émet l'avoir qui annule une facture émise. Rejouable : la même clé rend le même avoir. */
+export const emettreAvoir = (id: string) => appel<DocumentService>("POST", `/documents/${id}/credit-note`, { issue: true, idempotency_key: `demri:avoir:${id}` });
 export const supprimerBrouillon = (id: string) => appel<null>("DELETE", `/documents/${id}`);
 
 export async function declarerPaiement(p: { document: string; montant: number; date: string; cleUnique: string; reference: string }): Promise<string> {

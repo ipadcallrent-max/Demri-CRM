@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreDocument, FacturationError, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
+import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreAvoir, emettreDocument, FacturationError, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
 import { createClient } from "@/lib/supabase/server";
 import type { Depense, Dossier, Facture, FacturePaiement, LignePiece, Piece } from "@/lib/types";
 
@@ -137,9 +137,31 @@ export async function emettre(id: string): Promise<Retour> {
       doc = await emettreDocument(id);
     }
     if (doc.status !== "issued" || !doc.number || !doc.issue_date) return { ok: false, message: "Le service n'a pas confirmé l'émission. Réessayez." };
-    const { error } = await db.rpc("enregistrer_piece_emise", { p_id: id, p_numero: doc.number, p_date: doc.issue_date });
+    let { error } = await db.rpc("enregistrer_piece_emise", { p_id: id, p_numero: doc.number, p_date: doc.issue_date, p_echeance: doc.due_date ?? null });
+    // Base pas encore passée à la version « échéance » : on enregistre sans elle plutôt que d'échouer.
+    if (error?.code === "PGRST202") ({ error } = await db.rpc("enregistrer_piece_emise", { p_id: id, p_numero: doc.number, p_date: doc.issue_date }));
     if (error) return { ok: false, message: `La facture ${doc.number} est émise, mais son enregistrement dans Demri a échoué (${error.message}). Cliquez de nouveau sur « Émettre » pour le terminer.` };
     return { ok: true, message: `Facture ${doc.number} émise.`, id };
+  } catch (e) {
+    return echec(e);
+  }
+}
+
+/** Annule une facture émise par un avoir : la facture reste dans les comptes, l'avoir la solde. */
+export async function annuler(id: string): Promise<Retour> {
+  try {
+    const db = await session();
+    const { data: piece } = await db.from("pieces").select("*").eq("id", id).maybeSingle<Piece>();
+    if (!piece) return { ok: false, message: "Facture introuvable." };
+    if (piece.statut === "annulee") return { ok: true, message: `Facture ${piece.numero} déjà annulée par l'avoir ${piece.avoir_numero}.` };
+    if (piece.statut !== "emise") return { ok: false, message: "Un brouillon s'abandonne, il ne s'annule pas." };
+    const { data: payees } = await db.from("factures").select("id").eq("piece_id", id).is("supprime_le", null).eq("payee", true).limit(1);
+    if (payees?.length) return { ok: false, message: "Une facture de cette pièce est marquée payée : repassez-la d'abord à « non payée » sur la fiche du dossier, puis annulez." };
+    const avoir = await emettreAvoir(id);
+    if (avoir.status !== "issued" || !avoir.number) return { ok: false, message: "Le service n'a pas confirmé l'avoir. Réessayez." };
+    const { error } = await db.rpc("enregistrer_piece_annulee", { p_id: id, p_avoir: avoir.number });
+    if (error) return { ok: false, message: `L'avoir ${avoir.number} est émis, mais son enregistrement dans Demri a échoué (${error.message}). Cliquez de nouveau sur « Annuler par un avoir » pour le terminer.` };
+    return { ok: true, message: `Facture ${piece.numero} annulée par l'avoir ${avoir.number}. Ses dossiers et dépenses sont de nouveau à facturer.` };
   } catch (e) {
     return echec(e);
   }

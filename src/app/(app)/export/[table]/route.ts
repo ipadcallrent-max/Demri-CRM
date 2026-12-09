@@ -24,6 +24,11 @@ const EXPORTS: Record<string, { source: string; colonnes: [string, string][]; tr
     tri: "date",
     colonnes: [["date", "Date"], ["de", "Versé par"], ["montant", "Montant"], ["affecte", "Affecté aux factures"], ["note", "Note"]],
   },
+  "factures-emises": {
+    source: "pieces_export",
+    tri: "date",
+    colonnes: [["numero", "N°"], ["date", "Date"], ["echeance", "Échéance"], ["titre", "Objet"], ["total", "Total"], ["encaisse", "Encaissé"], ["etat", "État"], ["avoir_numero", "Avoir"]],
+  },
 };
 
 const LIBELLES: Record<string, string> = { PNC: "GROUPE PNC", en_cours: "En cours", termine: "Terminé", paye: "Payé", annule: "Annulé" };

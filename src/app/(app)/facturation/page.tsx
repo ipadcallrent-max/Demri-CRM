@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
-import { Button, Card, Empty, ErrorMsg, Field, Table, Tag, useConfirm } from "@/components/ui";
-import { eur, date as fdate } from "@/lib/format";
+import { Button, Card, Empty, ErrorMsg, ExportLink, Field, Table, Tag, useConfirm } from "@/components/ui";
+import { eur, date as fdate, today } from "@/lib/format";
 import type { Piece } from "@/lib/types";
-import { abandonner, emettre, etatService, preparer, type Etat, type Retour } from "./actions";
+import { abandonner, annuler, emettre, etatService, preparer, type Etat, type Retour } from "./actions";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const nomMois = (m: string) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
@@ -99,7 +99,7 @@ function Facturation() {
       .map((l) => (l.type === "dossier" ? (dossiers.find((d) => d.id === l.id)?.client ?? "dossier") : `50 % ${depenses.find((d) => d.id === l.id)?.libelle ?? "dépense"}`))
       .join(", ");
   const brouillons = pieces.filter((p) => p.statut === "brouillon");
-  const emises = pieces.filter((p) => p.statut === "emise").sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || (b.numero ?? "").localeCompare(a.numero ?? ""));
+  const emises = pieces.filter((p) => p.statut !== "brouillon").sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || (b.numero ?? "").localeCompare(a.numero ?? ""));
   const encaisse = (p: Piece) => factures.filter((f) => f.piece_id === p.id && f.payee).reduce((s, f) => s + f.montant, 0);
 
   return (
@@ -246,28 +246,57 @@ function Facturation() {
         )}
       </Card>
 
-      <Card title="Factures émises">
+      <Card title="Factures émises" action={emises.length > 0 && <ExportLink table="factures-emises" small>Export CSV</ExportLink>}>
         {emises.length ? (
-          <Table heads={["Numéro", "Date", "Objet", "Total", "Encaissé", ""]} nums={[3, 4]}>
+          <Table heads={["Numéro", "Date", "Objet", "Total", "État", ""]} nums={[3]}>
             {emises.map((p) => {
               const e = encaisse(p);
+              const annulee = p.statut === "annulee";
               const sansSuivi = !p.lignes.some((l) => l.type === "dossier");
+              const soldee = !sansSuivi && e >= p.total;
+              const retard = !annulee && !soldee && !sansSuivi && p.echeance && p.echeance < today() ? Math.round((Date.parse(today()) - Date.parse(p.echeance)) / 86400000) : 0;
               return (
-                <tr key={p.id}>
+                <tr key={p.id} className={annulee || soldee ? "text-mut" : ""}>
                   <td>
-                    <b>{p.numero}</b>
+                    <b className={annulee ? "line-through" : ""}>{p.numero}</b>
                   </td>
-                  <td>{fdate(p.date)}</td>
+                  <td className="whitespace-nowrap">
+                    {fdate(p.date)}
+                    {p.echeance && !annulee && <span className="block text-xs text-mut">échéance {fdate(p.echeance)}</span>}
+                  </td>
                   <td>
                     {p.titre}
                     <span className="block text-xs text-mut">{libelle(p)}</span>
                   </td>
                   <td className="n">{eur(p.total)}</td>
-                  <td className="n">{sansSuivi ? <Tag>Via le solde</Tag> : eur(e)}</td>
                   <td>
+                    {annulee ? (
+                      <Tag>Annulée par l’avoir {p.avoir_numero}</Tag>
+                    ) : sansSuivi ? (
+                      <Tag>Réglée par le solde</Tag>
+                    ) : soldee ? (
+                      <Tag>Payée</Tag>
+                    ) : (
+                      <>
+                        <Tag>{e > 0 ? `Encaissé ${eur(e)} sur ${eur(p.total)}` : "À encaisser"}</Tag>
+                        {retard > 0 && <span className="ml-1.5 text-sm font-semibold text-bad">en retard de {retard} j</span>}
+                      </>
+                    )}
+                  </td>
+                  <td className="n whitespace-nowrap">
                     <a className="underline" href={`/facturation/${p.id}/pdf`} target="_blank" rel="noopener">
                       PDF
                     </a>
+                    {peutEcrire && !annulee && (
+                      <Button
+                        small
+                        className="ml-2"
+                        disabled={!!occupe}
+                        onClick={() => confirm.ask(`Annuler la facture ${p.numero} par un avoir ? L’avoir est définitif. Les dossiers et dépenses de cette facture redeviendront à facturer.`, async () => void (await lancer(p.id, () => annuler(p.id))))}
+                      >
+                        {occupe === p.id ? "Annulation…" : "Annuler par un avoir"}
+                      </Button>
+                    )}
                   </td>
                 </tr>
               );

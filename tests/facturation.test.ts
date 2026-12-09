@@ -137,6 +137,54 @@ describe("après l'émission", () => {
   });
 });
 
+describe("annulation par un avoir", () => {
+  beforeEach(() => as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09', '2027-01-08')", [PIECE]));
+
+  it("garde l'échéance donnée par le service", async () => {
+    const [p] = await as<{ echeance: string }>(ADMIN, "select echeance::text from pieces where id = $1", [PIECE]);
+    expect(p.echeance).toBe("2027-01-08");
+  });
+
+  it("sort la facture des comptes et rend dossier et dépense à facturer", async () => {
+    await as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE]);
+    const [p] = await as(ADMIN, "select statut, avoir_numero from pieces where id = $1", [PIECE]);
+    expect(p).toEqual({ statut: "annulee", avoir_numero: "AV-2026-0001" });
+    const [v] = await as<{ facture: string; nb_factures: number }>(ADMIN, "select facture, nb_factures from vue_dossiers where id = $1", [dossier]);
+    expect(Number(v.facture)).toBe(0);
+    expect(v.nb_factures).toBe(0);
+    const [d] = await as(ADMIN, "select piece_id from depenses where id = $1", [depense]);
+    expect(d.piece_id).toBeNull();
+    // Rejouable, et le verrou est retombé : une autre facture émise reste intouchable.
+    await as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE]);
+    const [s] = await as<{ solde: string }>(ADMIN, "select solde from vue_solde");
+    expect(Number(s.solde)).toBe(1150);
+  });
+
+  it("est refusée tant qu'une facture de la pièce est payée, et en lecture seule", async () => {
+    await as(EDITEUR, "update factures set payee = true where piece_id = $1", [PIECE]);
+    await expect(as(EDITEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE])).rejects.toThrow(/marquée payée/);
+    await as(EDITEUR, "update factures set payee = false where piece_id = $1", [PIECE]);
+    await expect(as(LECTEUR, "select enregistrer_piece_annulee($1, 'AV-2026-0001')", [PIECE])).rejects.toThrow(/droits/);
+    await expect(as(EDITEUR, "select enregistrer_piece_annulee($1, '')", [PIECE])).rejects.toThrow(/obligatoire/);
+    const [p] = await as(ADMIN, "select statut from pieces where id = $1", [PIECE]);
+    expect(p.statut).toBe("emise");
+  });
+
+  it("ne laisse pas un utilisateur lever le verrou lui-même", async () => {
+    // Le réglage posé à la main dans une transaction ouvre le verrou : il ne doit donc pas être
+    // atteignable par l'API, qui n'expose que les fonctions du schéma public.
+    const { rows } = await db.query("select count(*)::int n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'set_config'");
+    expect(rows[0].n).toBe(0);
+    await expect(as(ADMIN, "update factures set montant = 5 where piece_id = $1", [PIECE])).rejects.toThrow(/émise par le service/);
+  });
+
+  it("l'export du comptable liste la facture, son encaissement et son avoir", async () => {
+    await as(EDITEUR, "update factures set payee = true where piece_id = $1", [PIECE]);
+    const [e] = await as<Record<string, string>>(LECTEUR, "select numero, total, encaisse, etat from pieces_export");
+    expect({ ...e, total: Number(e.total), encaisse: Number(e.encaisse) }).toEqual({ numero: "CEL-2026-0001", total: 1150, encaisse: 1000, etat: "Émise" });
+  });
+});
+
 describe("client du service de facturation", () => {
   const appels: { url: string; init: RequestInit }[] = [];
   beforeEach(() => {

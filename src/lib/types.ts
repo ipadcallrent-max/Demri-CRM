@@ -76,7 +76,7 @@ export type Journal = { id: number; le: string; utilisateur: string | null; desc
 export type LignePiece = { type: "dossier" | "depense"; id: string; montant: number };
 export type Piece = {
   id: string;
-  statut: "brouillon" | "emise";
+  statut: "brouillon" | "emise" | "annulee";
   numero: string | null;
   date: string | null;
   titre: string | null;
@@ -85,5 +85,7 @@ export type Piece = {
   cree_par: string | null;
   cree_le: string;
   emise_le: string | null;
+  echeance: string | null;
+  avoir_numero: string | null;
 };
 export type FacturePaiement = { facture_id: string; paiement_id: string; montant: number; date: string };
