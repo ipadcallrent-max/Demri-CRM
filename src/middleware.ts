@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // « /f/ » : lien public d'une facture, protégé par son jeton signé.
-const PUBLIC = ["/login", "/auth", "/f/"];
+// « /api/mcp » : serveur MCP, protégé par sa propre clé.
+const PUBLIC = ["/login", "/auth", "/f/", "/api/mcp"];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
