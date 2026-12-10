@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreAvoir, emettreDocument, FacturationError, jetonPdf, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
+import { contexteMcp } from "@/lib/mcp/contexte";
 import { createClient } from "@/lib/supabase/server";
 import { partDepenses, type Depense, type Destinataires, type Dossier, type Facture, type FacturePaiement, type LignePiece, type Piece } from "@/lib/types";
 
@@ -12,7 +13,13 @@ const cents = (n: number | string) => Math.round(Number(n) * 100);
 const fr = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const eur = (c: number) => `${(c / 100).toFixed(2).replace(".", ",")} €`;
 
-async function session(ecrire = true) {
+async function session(ecrire = true): Promise<Db> {
+  // Appel du connecteur Claude : la base et le rôle du compte du jeton, à la place des cookies.
+  const mcp = contexteMcp.getStore();
+  if (mcp) {
+    if (ecrire && mcp.role === "lecture") throw new FacturationError("Vous êtes en lecture seule.");
+    return mcp.db as unknown as Db;
+  }
   const supabase = await createClient();
   const {
     data: { user },
@@ -55,6 +62,32 @@ async function disponible(db: Db, sauf?: string) {
     if (part > 0 && !pris.has(`depense:${d.id}`)) depenses.set(d.id, { d, part });
   }
   return { dossiers, depenses };
+}
+
+export type AFacturer = {
+  ok: boolean;
+  message: string;
+  donnees?: {
+    dossiers: { dossier_id: string; client: string; reste_a_facturer: number }[];
+    depenses: { depense_id: string; date: string; libelle: string; categorie: string; montant: number; part_refacturee: number }[];
+  };
+};
+
+/** Ce qui peut encore entrer dans une facture (hors brouillons en cours). */
+export async function aFacturer(): Promise<AFacturer> {
+  try {
+    const dispo = await disponible(await session(false));
+    return {
+      ok: true,
+      message: "",
+      donnees: {
+        dossiers: [...dispo.dossiers.values()].map((x) => ({ dossier_id: x.d.id, client: x.d.client, reste_a_facturer: x.reste / 100 })),
+        depenses: [...dispo.depenses.values()].map((x) => ({ depense_id: x.d.id, date: x.d.date, libelle: x.d.libelle, categorie: x.d.categorie, montant: Number(x.d.montant), part_refacturee: x.part / 100 })),
+      },
+    };
+  } catch (e) {
+    return echec(e);
+  }
 }
 
 /** Prépare un brouillon de facture dans le service : rien n'est émis, tout peut encore être abandonné. */
