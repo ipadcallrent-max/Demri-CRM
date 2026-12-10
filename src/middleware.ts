@@ -5,6 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
 const PUBLIC = ["/login", "/auth", "/f/"];
 
 export async function middleware(request: NextRequest) {
+  // Connecteur Claude : authentifié par son propre jeton, sans cookie de session.
+  if (/^\/(api\/)?mcp(\/|$)/.test(request.nextUrl.pathname)) return NextResponse.next();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

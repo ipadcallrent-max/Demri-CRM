@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
+import { LienClaude } from "@/components/LienClaude";
 import { Card, Field } from "@/components/ui";
 
 export default function Compte() {
@@ -25,6 +26,7 @@ export default function Compte() {
   }
 
   return (
+    <>
     <Card title="Mon compte">
       <p className="mb-4 text-sm text-mut">
         Identifiant de connexion : <strong>{moi.email}</strong>
@@ -44,5 +46,7 @@ export default function Compte() {
         </div>
       </form>
     </Card>
+    <LienClaude lectureSeule={moi.role === "lecture"} />
+    </>
   );
 }

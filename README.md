@@ -79,3 +79,19 @@ Les factures de CELAVIV à GROUPE PNC sont émises par le service de facturation
 des lignes (dossiers, moitié des dépenses payées par CELAVIV) depuis l'onglet « Facturation » :
 brouillon, relecture du PDF, puis émission. Une facture marquée payée dans Demri y est déclarée
 encaissée. Réglages : `FACTURATION_URL` et `FACTURATION_API_KEY` (voir `.env.example`).
+
+## Connecteur Claude (MCP)
+
+Chaque associé peut brancher Claude sur Demri depuis **Mon compte > Connecter Claude** : un lien
+personnel `https://<site>/mcp/dm_…` est créé (montré une seule fois, retirable à tout moment), à coller
+dans Claude > Paramètres > Connecteurs > Ajouter un connecteur personnalisé.
+
+- Claude agit **avec les droits du compte** qui a créé le lien : le serveur ouvre une session Supabase à
+  son nom (lien de connexion généré par la clé de service, sans e-mail), donc la RLS s'applique et le
+  journal inscrit son nom. Un compte en lecture seule ne peut rien modifier.
+- Seule l'empreinte du jeton est gardée, dans `app_metadata.mcp_jetons` du compte (aucune table à créer).
+- Outils : solde, dossiers, dépenses, versements, factures à régler, factures officielles, journal ;
+  création et modification de dossiers, factures de dossier, dépenses, versements (avec report des
+  paiements au service de facturation) ; facture officielle en deux temps (`preparer_facture`, puis
+  `emettre_facture` après accord).
+- Code : `src/lib/mcp/`, route `src/app/api/mcp/[[...jeton]]`, tests `tests/mcp.test.ts`.
