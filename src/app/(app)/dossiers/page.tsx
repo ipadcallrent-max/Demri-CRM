@@ -23,8 +23,8 @@ export default function Dossiers() {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <input className="inp w-auto min-w-0 flex-1 sm:max-w-xs" type="search" placeholder="Rechercher un client…" aria-label="Rechercher un client" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="inp w-auto" aria-label="Filtrer par statut" value={st} onChange={(e) => setSt(e.target.value)}>
+        <input className="inp min-w-0 flex-1 basis-full sm:w-auto sm:max-w-xs sm:basis-0" type="search" placeholder="Rechercher un client…" aria-label="Rechercher un client" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="inp w-auto min-w-0 flex-1 sm:flex-none" aria-label="Filtrer par statut" value={st} onChange={(e) => setSt(e.target.value)}>
           <option value="">Tous les statuts</option>
           {STATUTS.map(([k, l]) => (
             <option key={k} value={k}>
@@ -37,31 +37,31 @@ export default function Dossiers() {
             Nouveau dossier
           </Button>
         )}
-        <ExportLink table="dossiers">
-          Export dossiers (CSV)
+        <ExportLink small table="dossiers">
+          Dossiers (CSV)
         </ExportLink>
-        <ExportLink table="factures">
-          Export factures (CSV)
+        <ExportLink small table="factures">
+          Factures (CSV)
         </ExportLink>
       </div>
       <Card>
         {liste.length ? (
           <>
-            <Table heads={["Client", "Statut", "À facturer", "Facturé", "Encaissé", "Reste dû"]} nums={[2, 3, 4, 5]}>
+            <Table pile heads={["Client", "Statut", "À facturer", "Facturé", "Encaissé", "Reste dû"]} nums={[2, 3, 4, 5]}>
               {liste.map((d) => (
                 <tr key={d.id} className="clic" onClick={() => router.push(`/dossiers/${d.id}`)}>
-                  <td>
+                  <td className="c-titre">
                     <Link href={`/dossiers/${d.id}`} className="font-bold">
                       {d.client}
                     </Link>
                   </td>
-                  <td>
+                  <td className="c-info">
                     <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag>
                   </td>
-                  <td className="n">{eur(d.montant)}</td>
-                  <td className="n">{eur(d.facture)}</td>
-                  <td className="n">{eur(d.encaisse)}</td>
-                  <td className="n font-bold">{eur(d.statut === "annule" ? 0 : d.reste_du)}</td>
+                  <td className="n c-info c-droite" data-l="dû sur">{eur(d.montant)}</td>
+                  <td className="n c-cache">{eur(d.facture)}</td>
+                  <td className="n c-cache">{eur(d.encaisse)}</td>
+                  <td className="n c-mt font-bold">{eur(d.statut === "annule" ? 0 : d.reste_du)}</td>
                 </tr>
               ))}
             </Table>

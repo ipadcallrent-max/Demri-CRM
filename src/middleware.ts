@@ -1,4 +1,4 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, DEFAULT_COOKIE_OPTIONS } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // « /f/ » : lien public d'une facture, protégé par son jeton signé.
@@ -25,6 +25,12 @@ export async function middleware(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  // Safari efface au bout de 7 jours les cookies posés par du JavaScript. À chaque ouverture de page,
+  // le serveur repose ceux de la session : on reste connecté dans l'application installée.
+  if (user && !response.cookies.getAll().length && request.headers.get("sec-fetch-dest") === "document") {
+    for (const { name, value } of request.cookies.getAll())
+      if (name.startsWith("sb-")) response.cookies.set(name, value, { ...DEFAULT_COOKIE_OPTIONS, secure: request.nextUrl.protocol === "https:" });
+  }
   const path = request.nextUrl.pathname;
   if (!user && !PUBLIC.some((p) => path.startsWith(p))) {
     const url = request.nextUrl.clone();
@@ -35,6 +41,7 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
+// Le manifeste, le service worker et la page hors connexion sont lus sans session : ils ne contiennent aucune donnée.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|hors-connexion.html|manifest.webmanifest|.*\\.(?:svg|png|jpg|ico)$).*)"],
 };

@@ -95,3 +95,17 @@ dans Claude > Paramètres > Connecteurs > Ajouter un connecteur personnalisé.
   paiements au service de facturation) ; facture officielle en deux temps (`preparer_facture`, puis
   `emettre_facture` après accord).
 - Code : `src/lib/mcp/`, route `src/app/api/mcp/[[...jeton]]`, tests `tests/mcp.test.ts`.
+
+## Application iPhone (PWA)
+
+Dans Safari : Partager > **Sur l'écran d'accueil**, puis ouvrir Demri depuis son icône et s'y connecter une fois.
+
+- `src/app/manifest.ts`, `public/icones`, `public/demarrage` : icône, plein écran, écrans de démarrage
+  (refaits par `node scripts/icones.mjs`, tailles d'écran dans `src/lib/ecrans.mjs`).
+- `public/sw.js` : **aucune donnée n'est gardée sur l'appareil**. Seule la page `hors-connexion.html`
+  (sans donnée) est en cache ; ne pas y ajouter de page, de réponse de la base ni de PDF.
+- `src/components/Fichier.tsx` : sur téléphone, PDF, pièces jointes et exports s'ouvrent dans Demri
+  (l'application installée n'a pas de bouton « retour »), avec le partage d'iOS.
+- `src/middleware.ts` repose les cookies de session à chaque ouverture, car Safari efface au bout de
+  7 jours ceux posés par du JavaScript.
+- Tableaux : `<Table pile>` transforme chaque ligne en bloc sous 640 px.

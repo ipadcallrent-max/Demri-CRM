@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useData } from "./DataProvider";
+import { ouvreDansDemri, Visionneuse } from "./Fichier";
 import { Button, ErrorMsg, Modal } from "./ui";
 import { date as fdate, nomSur } from "@/lib/format";
 import type { PieceJointe } from "@/lib/types";
@@ -34,6 +35,7 @@ export function PiecesJointes({ type, cible, titre }: { type: PieceJointe["type"
   const [ouvert, setOuvert] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [vue, setVue] = useState<PieceJointe | null>(null);
   const champ = useRef<HTMLInputElement>(null);
   const liste = jointes.filter((j) => j.type === type && j.cible === cible).sort((a, b) => a.cree_le.localeCompare(b.cree_le));
 
@@ -54,6 +56,7 @@ export function PiecesJointes({ type, cible, titre }: { type: PieceJointe["type"
 
   const ouvrir = async (j: PieceJointe) => {
     setErr("");
+    if (ouvreDansDemri()) return setVue(j);
     // Lien valable une minute : le fichier ne s'ouvre que pour un associé connecté.
     const { data, error } = await supabase.storage.from(DOSSIER).createSignedUrl(j.chemin, 60);
     if (error || !data) return setErr("Ouverture impossible, réessayez.");
@@ -112,6 +115,17 @@ export function PiecesJointes({ type, cible, titre }: { type: PieceJointe["type"
           </div>
           <p className="mt-2 text-xs text-mut">PDF ou image, 10 Mo au plus par fichier.</p>
         </Modal>
+      )}
+      {vue && (
+        <Visionneuse
+          nom={vue.nom}
+          onClose={() => setVue(null)}
+          charger={async () => {
+            const { data, error } = await supabase.storage.from(DOSSIER).download(vue.chemin);
+            if (error || !data) throw new Error("Ouverture impossible, réessayez.");
+            return vue.mime ? new Blob([data], { type: vue.mime }) : data;
+          }}
+        />
       )}
     </>
   );
