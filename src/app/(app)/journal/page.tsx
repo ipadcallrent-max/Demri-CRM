@@ -10,12 +10,12 @@ export default function JournalPage() {
   return (
     <Card title="Journal d’activité" action={<span className="text-sm text-mut">200 dernières actions, non modifiable</span>}>
       {journal.length ? (
-        <Table heads={["Date et heure", "Qui", "Quoi"]}>
+        <Table pile heads={["Date et heure", "Qui", "Quoi"]}>
           {journal.map((j) => (
             <tr key={j.id}>
-              <td className="whitespace-nowrap">{dateHeure(j.le)}</td>
-              <td className="whitespace-nowrap font-semibold">{nom(j.utilisateur)}</td>
-              <td>{j.description}</td>
+              <td className="c-mt c-petit whitespace-nowrap">{dateHeure(j.le)}</td>
+              <td className="c-titre font-semibold sm:whitespace-nowrap">{nom(j.utilisateur)}</td>
+              <td className="c-ligne">{j.description}</td>
             </tr>
           ))}
         </Table>

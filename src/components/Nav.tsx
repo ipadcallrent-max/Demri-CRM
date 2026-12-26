@@ -8,6 +8,15 @@ import { initiales, SOCIETE } from "@/lib/format";
 
 const ROLE = { admin: "Administrateur", editeur: "Éditeur", lecture: "Lecture seule" } as const;
 
+/** Icônes de la barre du bas (traits de 24 × 24). */
+const ICONES: Record<string, string> = {
+  "/": "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z",
+  "/dossiers": "M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  "/depenses": "M6 3h12v18l-3-2-3 2-3-2-3 2zM9.500 8h5M9.500 12h5",
+  "/facturation": "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9.500 13h5M9.500 17h5",
+  "/reglements": "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4",
+};
+
 export function Nav() {
   const path = usePathname();
   const { moi, estAdmin, peutEcrire } = useData();
@@ -22,6 +31,8 @@ export function Nav() {
   ];
   // Les pages qu'on ouvre rarement vivent dans le menu du compte.
   const autres: [string, string][] = [["/journal", "Journal"], ...(estAdmin ? ([["/utilisateurs", "Utilisateurs"]] as [string, string][]) : []), ["/compte", "Mon compte"]];
+  // Sur téléphone, la barre du bas porte cinq onglets ; Solde passe dans le menu du compte.
+  const onglets = liens.filter(([h]) => ICONES[h]);
   const actif = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
 
   // Le menu se referme au changement de page, au clic ailleurs et à Échap.
@@ -44,11 +55,11 @@ export function Nav() {
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <Link href="/" className="text-xl font-semibold" style={{ fontFamily: "var(--font-titre), var(--font-texte), system-ui, sans-serif" }} title="Suivi financier CELAVIV × GROUPE PNC">
+      <header className="entete flex flex-wrap items-center gap-x-6 gap-y-2">
+        <Link href="/" className="inline-flex min-h-11 items-center text-xl font-semibold" style={{ fontFamily: "var(--font-titre), var(--font-texte), system-ui, sans-serif" }} title="Suivi financier CELAVIV × GROUPE PNC">
           Demri
         </Link>
-        <nav className="no-print order-last -mx-1 flex min-w-0 basis-full gap-0.5 overflow-x-auto px-1 py-1 md:order-none md:flex-1 md:basis-0" aria-label="Navigation principale">
+        <nav className="no-print order-last -mx-1 hidden min-w-0 basis-full gap-0.5 overflow-x-auto px-1 py-1 sm:flex md:order-none md:flex-1 md:basis-0" aria-label="Navigation principale">
           {liens.map(([h, l]) => (
             <Link key={h} href={h} className={`navlink ${actif(h) ? "on" : ""}`} aria-current={actif(h) ? "page" : undefined}>
               {l}
@@ -67,6 +78,9 @@ export function Nav() {
               </span>
             </div>
             <div className="border-t border-bd pt-1.5">
+              <Link href="/solde" className="menu-item sm:hidden" aria-current={actif("/solde") ? "page" : undefined}>
+                Solde détaillé
+              </Link>
               {autres.map(([h, l]) => (
                 <Link key={h} href={h} className="menu-item" aria-current={actif(h) ? "page" : undefined}>
                   {l}
@@ -79,6 +93,16 @@ export function Nav() {
           </div>
         </details>
       </header>
+      <nav className="onglets no-print" aria-label="Navigation principale">
+        {onglets.map(([h, l]) => (
+          <Link key={h} href={h} className="onglet" aria-current={actif(h) ? "page" : undefined}>
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d={ICONES[h]} />
+            </svg>
+            {h === "/facturation" ? "Factures" : l}
+          </Link>
+        ))}
+      </nav>
       {!peutEcrire && <p className="mb-3 rounded-lg bg-soft px-3 py-2 text-sm">Vous êtes en lecture seule : vous pouvez tout consulter, mais rien modifier.</p>}
     </>
   );

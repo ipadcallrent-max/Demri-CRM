@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
+import { Installer } from "@/components/Pwa";
 import { DepenseForm, DossierForm } from "@/components/forms";
 import { Big, Button, Card, Empty, Kpi, Table, Tag } from "@/components/ui";
 import { dateHeure, eur, date as fdate, statut, titreSolde } from "@/lib/format";
@@ -38,6 +39,8 @@ export default function Accueil() {
         {titreSolde(s.solde).montant}
       </Big>
 
+      <Installer />
+
       {vide && (
         <Card title="Pour commencer">
           <p className="mb-3">Ajoutez votre premier dossier ou une dépense commune : le résumé se remplit tout seul.</p>
@@ -65,16 +68,16 @@ export default function Accueil() {
       <div className="grid gap-3.5 md:grid-cols-2">
         <Card title="Dossiers à encaisser" action={<Link href="/dossiers" className="text-sm underline">Tous les dossiers</Link>}>
           {aEncaisser.length ? (
-            <Table heads={["Client", "État", "Reste dû"]} nums={[2]}>
+            <Table pile heads={["Client", "État", "Reste dû"]} nums={[2]}>
               {aEncaisser.slice(0, 8).map((d) => (
                 <tr key={d.id} className="clic" onClick={() => router.push(`/dossiers/${d.id}`)}>
-                  <td>
+                  <td className="c-titre">
                     <Link href={`/dossiers/${d.id}`}>{d.client}</Link>
                   </td>
-                  <td>
+                  <td className="c-info">
                     <Tag ton={d.statut === "paye" ? "ok" : d.statut === "en_cours" ? "info" : undefined}>{statut(d.statut)}</Tag>
                   </td>
-                  <td className="n">{eur(d.reste_du)}</td>
+                  <td className="n c-mt">{eur(d.reste_du)}</td>
                 </tr>
               ))}
             </Table>
@@ -84,15 +87,15 @@ export default function Accueil() {
         </Card>
         <Card title="Dernières dépenses" action={<Link href="/depenses" className="text-sm underline">Toutes les dépenses</Link>}>
           {depenses.length ? (
-            <Table heads={["Date", "Libellé", "Montant"]} nums={[2]}>
+            <Table pile heads={["Date", "Libellé", "Montant"]} nums={[2]}>
               {[...depenses]
                 .sort((a, b) => b.date.localeCompare(a.date) || b.cree_le.localeCompare(a.cree_le))
                 .slice(0, 5)
                 .map((x) => (
                   <tr key={x.id}>
-                    <td>{fdate(x.date)}</td>
-                    <td>{x.libelle}</td>
-                    <td className="n">{eur(x.montant)}</td>
+                    <td className="c-info text-mut sm:text-tx">{fdate(x.date)}</td>
+                    <td className="c-titre">{x.libelle}</td>
+                    <td className="n c-mt">{eur(x.montant)}</td>
                   </tr>
                 ))}
             </Table>

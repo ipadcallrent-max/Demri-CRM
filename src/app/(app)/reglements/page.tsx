@@ -42,15 +42,15 @@ export default function Reglements() {
       >
         <ErrorMsg>{err}</ErrorMsg>
         {liste.length ? (
-          <Table heads={["Date", "Versé par", "Montant", "Affecté aux factures", "Note", ""]} nums={[2, 3]}>
+          <Table pile heads={["Date", "Versé par", "Montant", "Affecté aux factures", "Note", ""]} nums={[2, 3]}>
             {liste.map((v) => (
               <tr key={v.id}>
-                <td className="whitespace-nowrap">{fdate(v.date)}</td>
-                <td className="whitespace-nowrap">{SOCIETE[v.de]}</td>
-                <td className="n">{eur(v.montant)}</td>
-                <td className="n">{v.de === "PNC" ? `${eur(v.affecte)} (${v.nb_factures})` : ""}</td>
-                <td>{v.note}</td>
-                <td className="n whitespace-nowrap">
+                <td className="c-info whitespace-nowrap">{fdate(v.date)}</td>
+                <td className="c-titre whitespace-nowrap">{SOCIETE[v.de]}</td>
+                <td className="n c-mt">{eur(v.montant)}</td>
+                <td className="n c-info" data-l="affecté">{v.de === "PNC" ? `${eur(v.affecte)} (${v.nb_factures})` : ""}</td>
+                <td className="c-ligne">{v.note}</td>
+                <td className="n c-act whitespace-nowrap">
                   <PiecesJointes type="versement" cible={v.id} titre={`versement du ${fdate(v.date)}, ${eur(v.montant)}`} />
                   {estAdmin && (
                     <Button

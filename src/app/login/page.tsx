@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient as createSupabase } from "@supabase/supabase-js";
+import { estInstallee } from "@/components/Pwa";
 import { createClient } from "@/lib/supabase/client";
 
 // Lien de connexion en flux « implicite » : le lien reçu par mail contient
@@ -54,11 +55,11 @@ export default function Login() {
         email,
         options: { shouldCreateUser: false, emailRedirectTo: `${location.origin}/auth/callback` },
       });
-      setMsg(error ? { ok: false, t: "Envoi impossible. Vérifiez l'adresse : seuls les associés invités peuvent se connecter." } : { ok: true, t: "Lien envoyé : ouvrez votre boîte mail et cliquez sur le lien." });
+      setMsg(error ? { ok: false, t: "Envoi impossible. Vérifiez l'adresse : seuls les associés invités peuvent se connecter." } : { ok: true, t: `Lien envoyé : ouvrez votre boîte mail et cliquez sur le lien.${estInstallee() ? " Il s’ouvrira dans Safari : changez-y votre mot de passe dans « Mon compte », puis revenez vous connecter ici." : ""}` });
     } else {
       const { error } = await createClient().auth.signInWithPassword({ email, password });
       if (error) setMsg({ ok: false, t: "E-mail ou mot de passe incorrect." });
-      else location.href = "/";
+      else return void (location.href = "/");
     }
     setBusy(false);
   }
@@ -70,7 +71,7 @@ export default function Login() {
       <form onSubmit={submit} className="card">
         <label className="block">
           <span className="mb-1 block text-sm font-semibold">E-mail</span>
-          <input className="inp" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="inp" type="email" required autoComplete="username" autoCapitalize="none" autoCorrect="off" value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         {mode === "mdp" && (
           <label className="mt-3 block">

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
+import { LienFichier } from "@/components/Fichier";
 import { PiecesJointes } from "@/components/PiecesJointes";
 import { Big, Button, Card, Empty, ErrorMsg, ExportLink, Field, Kpi, Modal, Table, Tag, useConfirm } from "@/components/ui";
 import { eur, date as fdate, today } from "@/lib/format";
@@ -32,7 +33,7 @@ function Facturation() {
   const confirm = useConfirm();
 
   useEffect(() => {
-    etatService().then(setEtat);
+    etatService().then(setEtat, () => {});
   }, []);
 
   // Ce qui est déjà retenu dans un brouillon ne se propose pas une seconde fois.
@@ -98,7 +99,13 @@ function Facturation() {
       const r = await f();
       setMsg(r);
       await recharger();
-      etatService().then(setEtat);
+      etatService().then(setEtat, () => {});
+      return r;
+    } catch {
+      // Coupure en route : l'action a pu aboutir, on ne propose pas de la refaire à l'aveugle.
+      const r: Retour = { ok: false, message: "Connexion perdue avant la réponse. Vérifiez la liste des factures avant de recommencer." };
+      setMsg(r);
+      void recharger();
       return r;
     } finally {
       setOccupe("");
@@ -203,7 +210,7 @@ function Facturation() {
       {msg && (msg.ok ? msg.message && <p className="mb-3 rounded-2xl bg-soft px-4 py-3 text-sm font-semibold">{msg.message}</p> : <ErrorMsg>{msg.message}</ErrorMsg>)}
 
       <Card>
-        <div className="no-print mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer les factures">
+        <div className="filtres no-print" role="group" aria-label="Filtrer les factures">
           {FILTRES.map(([k, l]) => (
             <button
               key={k}
@@ -219,7 +226,7 @@ function Facturation() {
             </button>
           ))}
           {emises.length > 0 && (
-            <span className="ml-auto">
+            <span className="sm:ml-auto">
               <ExportLink table="factures-emises" small>
                 Export CSV
               </ExportLink>
@@ -227,33 +234,33 @@ function Facturation() {
           )}
         </div>
         {choix.length ? (
-          <Table heads={["Numéro", "Date", "Objet", "Total", "État", ""]} nums={[3]}>
+          <Table pile heads={["Numéro", "Date", "Objet", "Total", "État", ""]} nums={[3]}>
             {visiblesLignes.map((l) => {
               const { p } = l;
               const terne = l.etat === "payee" || l.etat === "annulee";
               return (
                 <tr key={p.id} className={terne ? "text-mut" : ""}>
-                  <td>
+                  <td className="c-titre">
                     <b className={l.etat === "annulee" ? "line-through" : l.etat === "brouillon" ? "font-medium text-mut" : ""}>{p.numero ?? "Brouillon"}</b>
                   </td>
-                  <td className="whitespace-nowrap">
+                  <td className="c-info whitespace-nowrap">
                     {p.date ? fdate(p.date) : "à émettre"}
                     {p.echeance && !terne && <span className="block text-xs text-mut">échéance {fdate(p.echeance)}</span>}
                   </td>
-                  <td>
+                  <td className="c-ligne">
                     {p.titre}
                     <span className="block text-xs text-mut">{libelle(p)}</span>
                   </td>
-                  <td className="n">{eur(p.total)}</td>
-                  <td>
+                  <td className="n c-mt">{eur(p.total)}</td>
+                  <td className="c-info">
                     {pastille(l)}
                     {l.etat === "annulee" && <span className="mt-0.5 block text-xs text-mut">avoir {p.avoir_numero}</span>}
                     {l.part > 0 && (l.etat === "attente" || l.etat === "retard") && (
                       <span className="mt-0.5 block text-xs text-mut">{p.depenses_reglees_le ? "dépenses réglées" : `dont ${eur(l.part)} de dépenses`}</span>
                     )}
                   </td>
-                  <td className="n">
-                    <span className="inline-flex flex-wrap justify-end gap-1.5">
+                  <td className="n c-act">
+                    <span className="inline-flex flex-wrap sm:justify-end gap-1.5">
                       {peutEcrire && l.etat === "brouillon" && (
                         <Button small variant="primary" disabled={!!occupe} onClick={() => emettreLigne(p)}>
                           {occupe === p.id ? "Émission…" : "Émettre"}
@@ -340,9 +347,9 @@ function Facturation() {
             {fiche.p.statut === "annulee" && <li>Annulée par l’avoir {fiche.p.avoir_numero}</li>}
           </ul>
           <div className="mt-5 flex flex-wrap gap-2">
-            <a className="btn inline-flex items-center" href={`/facturation/${fiche.p.id}/pdf`} target="_blank" rel="noopener">
+            <LienFichier className="btn inline-flex items-center" href={`/facturation/${fiche.p.id}/pdf`} nom={`${fiche.p.numero ?? "brouillon"}.pdf`}>
               {fiche.p.statut === "brouillon" ? "Aperçu PDF" : "Voir le PDF"}
-            </a>
+            </LienFichier>
             {fiche.p.statut !== "brouillon" && <PiecesJointes type="piece" cible={fiche.p.id} titre={`facture ${fiche.p.numero}`} />}
             {fiche.p.statut === "emise" && (
               <Button onClick={() => (setOuverte(null), setEnvoi({ piece: fiche.p, relance: false, reste: fiche.reste }))}>{fiche.p.envoyee_le ? "Renvoyer" : "Envoyer"}</Button>

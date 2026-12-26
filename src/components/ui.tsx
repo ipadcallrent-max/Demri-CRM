@@ -1,5 +1,6 @@
 "use client";
 
+import { LienFichier } from "./Fichier";
 import { useEffect, useRef, useState } from "react";
 
 export function Card({ title, action, children, className = "" }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
@@ -49,11 +50,15 @@ export function Button({ variant = "default", small, className = "", ...p }: Btn
   return <button type="button" {...p} className={`btn ${variant === "primary" ? "btn-p" : variant === "danger" ? "btn-d" : ""} ${small ? "btn-s" : ""} ${className}`} />;
 }
 
-/** Tableau défilable horizontalement à l'intérieur de sa carte (jamais la page). */
-export function Table({ heads, nums = [], children }: { heads: string[]; nums?: number[]; children: React.ReactNode }) {
+/**
+ * Tableau défilable horizontalement à l'intérieur de sa carte (jamais la page).
+ * `pile` : sur téléphone, chaque ligne devient un bloc ; les cellules se rangent avec les classes
+ * c-titre, c-mt (montant à droite), c-info, c-ligne (pleine largeur), c-act (boutons), c-cache.
+ */
+export function Table({ heads, nums = [], pile, children }: { heads: string[]; nums?: number[]; pile?: boolean; children: React.ReactNode }) {
   return (
     <div className="-mx-1 overflow-x-auto px-1">
-      <table className="tbl">
+      <table className={`tbl ${pile ? "pile" : ""}`}>
         <thead>
           <tr>
             {heads.map((h, i) => (
@@ -81,8 +86,13 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
     <dialog ref={ref} onClose={onClose} className="dlg" aria-label={title}>
       {open && (
         <>
-          <h2 className="mb-2 text-lg font-bold">{title}</h2>
+          <h2 className="mb-2 pr-12 text-lg font-bold">{title}</h2>
           {children}
+          <button type="button" className="dlg-x" aria-label="Fermer" onClick={() => ref.current?.close()}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
         </>
       )}
     </dialog>
@@ -152,8 +162,8 @@ export function useConfirm() {
 /** Lien de téléchargement d'un export CSV (fichier, pas une page : pas de <Link>). */
 export function ExportLink({ table, children, small }: { table: string; children: React.ReactNode; small?: boolean }) {
   return (
-    <a className={`btn ${small ? "btn-s" : ""} inline-flex items-center`} href={`/export/${table}`} download>
+    <LienFichier telechargement className={`btn ${small ? "btn-s" : ""} inline-flex items-center`} href={`/export/${table}`} nom={`${table}-${new Date().toISOString().slice(0, 10)}.csv`}>
       {children}
-    </a>
+    </LienFichier>
   );
 }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DepenseForm } from "@/components/forms";
+import { LienFichier } from "@/components/Fichier";
 import { PiecesJointes } from "@/components/PiecesJointes";
 import {
   Button,
@@ -122,7 +123,7 @@ export default function Depenses() {
       )}
       <Card>
         <div
-          className="no-print mb-3 flex flex-wrap gap-1.5"
+          className="filtres no-print"
           role="group"
           aria-label="Filtrer les dépenses"
         >
@@ -144,6 +145,7 @@ export default function Depenses() {
         <ErrorMsg>{err}</ErrorMsg>
         {liste.length ? (
           <Table
+            pile
             heads={["Date", "Catégorie", "Libellé", "Payé par", "Montant", ""]}
             nums={[4]}
           >
@@ -151,30 +153,29 @@ export default function Depenses() {
               const fac = emise(x);
               return (
                 <tr key={x.id} className={fac ? "text-mut" : ""}>
-                  <td className="whitespace-nowrap">{fdate(x.date)}</td>
-                  <td>
+                  <td className="c-info whitespace-nowrap">{fdate(x.date)}</td>
+                  <td className="c-info">
                     <Tag>{x.categorie}</Tag>
                   </td>
-                  <td>
+                  <td className="c-titre">
                     {x.libelle}
                     <div className="text-xs text-mut">{nom(x.cree_par)}</div>
                     {fac && (
-                      <a
+                      <LienFichier
                         className="text-xs underline"
                         href={`/facturation/${fac.id}/pdf`}
-                        target="_blank"
-                        rel="noopener"
+                        nom={`${fac.numero}.pdf`}
                       >
                         Refacturée à 50 % sur {fac.numero}
                         {fac.depenses_reglees_le
                           ? `, réglée le ${fdate(fac.depenses_reglees_le)}`
                           : ""}
-                      </a>
+                      </LienFichier>
                     )}
                   </td>
-                  <td className="whitespace-nowrap">{SOCIETE[x.paye_par]}</td>
-                  <td className="n">{eur(x.montant)}</td>
-                  <td className="n whitespace-nowrap">
+                  <td className="c-info whitespace-nowrap" data-l="par">{SOCIETE[x.paye_par]}</td>
+                  <td className="n c-mt">{eur(x.montant)}</td>
+                  <td className="n c-act whitespace-nowrap">
                     <PiecesJointes
                       type="depense"
                       cible={x.id}

@@ -24,13 +24,13 @@ export default function Utilisateurs() {
     <>
       <Card title="Associés">
         <ErrorMsg>{err}</ErrorMsg>
-        <Table heads={["Nom", "E-mail", "Société", "Rôle", ""]}>
+        <Table pile heads={["Nom", "E-mail", "Société", "Rôle", ""]}>
           {profils.map((p) => (
             <tr key={p.id}>
-              <td className="font-semibold">{p.nom}</td>
-              <td>{p.email}</td>
-              <td className="whitespace-nowrap">{SOCIETE[p.societe]}</td>
-              <td>
+              <td className="c-titre font-semibold">{p.nom}</td>
+              <td className="c-ligne break-all sm:break-normal">{p.email}</td>
+              <td className="c-mt c-petit whitespace-nowrap">{SOCIETE[p.societe]}</td>
+              <td className="c-info">
                 <select
                   className="inp min-h-9 w-auto py-1"
                   aria-label={`Rôle de ${p.nom}`}
@@ -49,7 +49,7 @@ export default function Utilisateurs() {
                   ))}
                 </select>
               </td>
-              <td className="n">
+              <td className="n c-info">
                 {p.id !== moi.id && (
                   <Button
                     small
@@ -76,10 +76,10 @@ export default function Utilisateurs() {
             <input className="inp" name="nom" required />
           </Field>
           <Field label="E-mail">
-            <input className="inp" name="email" type="email" required />
+            <input className="inp" name="email" type="email" required autoCapitalize="none" />
           </Field>
           <Field label="Mot de passe provisoire (8 caractères min.)">
-            <input className="inp" name="password" type="text" minLength={8} required autoComplete="off" />
+            <input className="inp" name="password" type="text" autoCapitalize="none" autoCorrect="off" minLength={8} required autoComplete="off" />
           </Field>
           <Field label="Société">
             <select className="inp" name="societe">

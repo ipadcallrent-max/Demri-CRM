@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { DataProvider } from "@/components/DataProvider";
+import { DataProvider, EtatConnexion } from "@/components/DataProvider";
 import { Nav } from "@/components/Nav";
 import { createClient } from "@/lib/supabase/server";
 import type { Profil } from "@/lib/types";
@@ -24,8 +24,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   return (
     <DataProvider moi={moi}>
-      <div className="mx-auto max-w-[1120px] px-4 pt-5 pb-16 sm:px-7">
+      <div className="cadre">
         <Nav />
+        <EtatConnexion />
         <main>{children}</main>
       </div>
     </DataProvider>

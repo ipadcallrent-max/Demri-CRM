@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { DossierForm, FactureForm } from "@/components/forms";
+import { LienFichier } from "@/components/Fichier";
 import { PiecesJointes } from "@/components/PiecesJointes";
 import { Button, Card, Empty, ErrorMsg, Kpi, Tag, useConfirm } from "@/components/ui";
 import { dateHeure, eur, date as fdate, messageErreur, statut } from "@/lib/format";
@@ -42,10 +43,10 @@ export default function FicheDossier() {
 
   return (
     <>
-      <Link href="/dossiers" className="no-print text-sm underline">
+      <Link href="/dossiers" className="no-print inline-flex min-h-11 items-center text-sm underline">
         ← Dossiers
       </Link>
-      <Card className="mt-2">
+      <Card>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-xl font-bold">{d.client}</h2>
@@ -112,9 +113,9 @@ export default function FicheDossier() {
                   <span className="tabular-nums">{eur(f.montant)}</span>
                   <Tag ton={f.payee ? "ok" : "info"}>{f.payee ? `Payée${f.date_paiement ? ` le ${fdate(f.date_paiement)}` : ""}` : "À encaisser"}</Tag>
                   {f.piece_id && (
-                    <a className="text-sm underline" href={`/facturation/${f.piece_id}/pdf`} target="_blank" rel="noopener">
+                    <LienFichier className="btn btn-s inline-flex items-center" href={`/facturation/${f.piece_id}/pdf`} nom={`${f.numero}.pdf`}>
                       PDF
-                    </a>
+                    </LienFichier>
                   )}
                   <PiecesJointes type="facture" cible={f.id} titre={`facture ${f.numero}`} />
                   {v && <span className="text-xs text-mut">via versement du {fdate(v.date)} ({eur(v.montant)})</span>}
