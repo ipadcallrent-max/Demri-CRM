@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useData } from "@/components/DataProvider";
 import { Button, ErrorMsg, Field, Modal } from "@/components/ui";
 import { eur, date as fdate, today } from "@/lib/format";
 import type { Destinataires, Piece } from "@/lib/types";
@@ -106,6 +107,11 @@ export function Envoi({ piece, relance, reste, peutEcrire, onClose, onFait }: { 
 
 /** Saisie du règlement de la part de dépenses refacturées d'une facture. */
 export function Reglement({ piece, part, onClose, onFait }: { piece: Piece; part: number; onClose: () => void; onFait: (r: Retour) => Promise<void> }) {
+  const { versements } = useData();
+  // Un virement déjà enregistré qui a assez de place : c'est lui qui règle, sinon la part serait déduite deux fois.
+  const libres = versements.filter((v) => v.de === "PNC" && v.libre > 0).sort((a, b) => b.date.localeCompare(a.date));
+  const dispo = libres.filter((v) => v.libre >= part);
+  const [par, setPar] = useState(dispo[0]?.id ?? "");
   const [le, setLe] = useState(today());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -116,18 +122,39 @@ export function Reglement({ piece, part, onClose, onFait }: { piece: Piece; part
           e.preventDefault();
           setBusy(true);
           setErr("");
-          const r = await reglerDepenses(piece.id, le);
+          const r = await reglerDepenses(piece.id, le, par || undefined);
           setBusy(false);
           if (!r.ok) return setErr(r.message);
           await onFait(r);
         }}
       >
         <p className="text-sm">
-          GROUPE PNC a réglé les <b>{eur(part)}</b> de dépenses refacturées sur cette facture. Elles passeront dans les dépenses archivées et ne compteront plus dans le solde : ne saisissez pas de versement en plus pour ce montant.
+          GROUPE PNC a réglé les <b>{eur(part)}</b> de dépenses refacturées sur cette facture. Elles passeront dans les dépenses archivées et ne compteront plus dans le solde.
         </p>
-        <Field label="Date du règlement">
-          <input className="inp" type="date" required value={le} min={piece.date ?? undefined} max={today()} onChange={(e) => setLe(e.target.value)} />
-        </Field>
+        {dispo.length > 0 && (
+          <Field label="Réglées par">
+            <select className="inp" value={par} onChange={(e) => setPar(e.target.value)}>
+              {dispo.map((v) => (
+                <option key={v.id} value={v.id}>
+                  Versement du {fdate(v.date)} · {eur(v.montant)} (reste {eur(v.libre)}){v.note ? ` · ${v.note}` : ""}
+                </option>
+              ))}
+              <option value="">Un autre paiement, hors versement enregistré</option>
+            </select>
+          </Field>
+        )}
+        {!par && (
+          <>
+            <Field label="Date du règlement">
+              <input className="inp" type="date" required value={le} min={piece.date ?? undefined} max={today()} onChange={(e) => setLe(e.target.value)} />
+            </Field>
+            <p className="mt-3 text-sm text-mut">
+              {libres.length > 0
+                ? `Attention : ${eur(libres.reduce((s, v) => s + v.libre, 0))} de versements ne sont affectés à rien et sont déjà déduits du solde. Si ce paiement en fait partie, il serait déduit deux fois.`
+                : "Ne saisissez pas de versement en plus pour ce montant, sinon il serait déduit deux fois."}
+            </p>
+          </>
+        )}
         <ErrorMsg>{err}</ErrorMsg>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Annuler</Button>

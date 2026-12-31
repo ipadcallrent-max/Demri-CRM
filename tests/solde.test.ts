@@ -136,6 +136,20 @@ describe("calcul du solde", () => {
   });
 });
 
+describe("arrondi des moitiés de dépenses", () => {
+  it("le solde donne le même total que la facture, au centime", async () => {
+    const { moitie } = await import("../src/lib/format");
+    // Les dépenses réelles de décembre 2026 : 941,74 € en arrondissant le total, 941,76 € ligne par ligne.
+    const montants = [40, 11.99, 11.99, 10.54, 11.99, 440, 185.85, 31.32, 45, 330, 29.8, 19.99, 55, 40, 12, 330, 278];
+    await as(EDITEUR, "insert into depenses (libelle, montant, paye_par) select 'x', m, 'CELAVIV' from unnest($1::numeric[]) m", [montants]);
+    const s = await solde();
+    expect(s.b_part_pnc_depenses_celaviv).toBe(941.76);
+    expect(s.solde).toBe(941.76);
+    expect(Math.round(montants.reduce((t, m) => t + moitie(m) * 100, 0)) / 100).toBe(941.76);
+    expect(moitie(19.99)).toBe(10); // 19.99 * 50 tombe sous le demi-centime en virgule flottante
+  });
+});
+
 describe("droits d'accès", () => {
   it("un utilisateur en lecture seule ne peut rien modifier", async () => {
     await expect(as(LECTEUR, "insert into dossiers (client, montant) values ('X', 1)")).rejects.toThrow(/row-level security/);

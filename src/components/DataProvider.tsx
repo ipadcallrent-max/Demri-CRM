@@ -81,7 +81,7 @@ export function DataProvider({ moi, children }: { moi: Profil; children: React.R
       dossiers: num<Dossier>(dos.data, ["montant", "facture", "encaisse", "reste_du"]),
       factures: num<Facture>(fac.data, ["montant"]),
       depenses: num<Depense>(dep.data, ["montant"]),
-      versements: num<Versement>(ver.data, ["montant", "affecte", "libre"]),
+      versements: num<Versement>(ver.data, ["montant", "affecte", "libre"]).map((v) => ({ ...v, depenses_affectees: Number(v.depenses_affectees ?? 0) })),
       journal: jou.error ? avant.journal : (jou.data as Journal[]),
       profils: pro.error ? avant.profils : (pro.data as Profil[]),
       solde: sol.data

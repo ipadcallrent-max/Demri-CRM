@@ -16,7 +16,7 @@ import {
   useConfirm,
   ExportLink,
 } from "@/components/ui";
-import { eur, date as fdate, messageErreur, SOCIETE } from "@/lib/format";
+import { eur, date as fdate, messageErreur, moitie, SOCIETE } from "@/lib/format";
 import type { Depense } from "@/lib/types";
 
 export default function Depenses() {
@@ -102,7 +102,7 @@ export default function Depenses() {
         <Kpi label="Total des dépenses" value={eur(s.depenses_total)} />
         <Kpi label="Payé par CELAVIV" value={eur(s.depenses_celaviv)} />
         <Kpi label="Payé par GROUPE PNC" value={eur(s.depenses_pnc)} />
-        <Kpi label="Part de chacun (50 %)" value={eur(s.depenses_total / 2)} />
+        <Kpi label="Part de chacun (50 %)" value={eur(depenses.reduce((t, x) => t + moitie(x.montant), 0))} />
       </div>
       {parCat.length > 0 && (
         <Card title="Par catégorie">

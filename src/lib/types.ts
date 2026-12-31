@@ -57,6 +57,8 @@ export type Versement = Trace & {
   affecte: number;
   libre: number;
   nb_factures: number;
+  /** Part de dépenses refacturées que ce versement règle (comprise dans `affecte`). */
+  depenses_affectees: number;
 };
 
 export type Solde = {
@@ -89,6 +91,7 @@ export type Piece = {
   avoir_numero: string | null;
   depenses_reglees_le: string | null;
   depenses_reglement_saisi_le: string | null;
+  depenses_versement_id: string | null;
   depenses_paiement_id: string | null;
   depenses_paiement_date: string | null;
   envoyee_le: string | null;

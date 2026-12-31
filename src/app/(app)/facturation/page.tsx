@@ -7,7 +7,7 @@ import { useData } from "@/components/DataProvider";
 import { LienFichier } from "@/components/Fichier";
 import { PiecesJointes } from "@/components/PiecesJointes";
 import { Big, Button, Card, Empty, ErrorMsg, ExportLink, Field, Kpi, Modal, Table, Tag, useConfirm } from "@/components/ui";
-import { eur, date as fdate, today } from "@/lib/format";
+import { eur, date as fdate, moitie, today } from "@/lib/format";
 import { partDepenses, type Piece } from "@/lib/types";
 import { abandonner, annuler, emettre, etatService, preparer, reglerDepenses, type Etat, type Retour } from "./actions";
 import { Envoi, Reglement } from "./Envoi";
@@ -56,7 +56,7 @@ function Facturation() {
     () =>
       depenses
         .filter((d) => d.paye_par === "CELAVIV" && !d.piece_id && !pris.has(`depense:${d.id}`))
-        .map((d) => ({ d, part: Math.round(d.montant * 50) / 100 }))
+        .map((d) => ({ d, part: moitie(d.montant) }))
         .sort((a, b) => a.d.date.localeCompare(b.d.date)),
     [depenses, pris],
   );

@@ -9,13 +9,14 @@ Application web qui suit les dossiers de CELAVIV dus par GROUPE PNC, les dépens
 ```
 Solde = A + B − C − D + E
 A = restes dus des dossiers non annulés (à facturer − factures payées, jamais négatif)
-B = 50 % des dépenses payées par CELAVIV
+B = 50 % des dépenses payées par CELAVIV, hors parts déjà réglées sur facture
 C = 50 % des dépenses payées par GROUPE PNC
+    (moitié arrondie au centime dépense par dépense, comme sur la facture)
 D = versements de GROUPE PNC non affectés à une facture
 E = versements de CELAVIV à GROUPE PNC
 ```
 
-Un versement de GROUPE PNC peut régler plusieurs factures d'un coup : ces factures passent à « payée » (elles réduisent A), et seule la part non affectée du versement compte dans D. Un même paiement n'est donc jamais déduit deux fois.
+Un versement de GROUPE PNC peut régler plusieurs factures d'un coup, y compris leur part de dépenses refacturées : elles passent à « payée » (elles sortent de A et de B), et seule la part non affectée du versement compte dans D. Un même paiement n'est donc jamais déduit deux fois.
 
 Le calcul est fait dans la base (`vue_solde`), pas dans le navigateur : tout le monde voit le même chiffre.
 

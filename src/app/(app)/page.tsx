@@ -7,7 +7,7 @@ import { useData } from "@/components/DataProvider";
 import { Installer } from "@/components/Pwa";
 import { DepenseForm, DossierForm } from "@/components/forms";
 import { Big, Button, Card, Empty, Kpi, Table, Tag } from "@/components/ui";
-import { dateHeure, eur, date as fdate, statut, titreSolde } from "@/lib/format";
+import { dateHeure, eur, date as fdate, moitie, statut, titreSolde } from "@/lib/format";
 
 export default function Accueil() {
   const { dossiers, depenses, journal, solde, charge, peutEcrire, nom } = useData();
@@ -62,7 +62,7 @@ export default function Accueil() {
         <Kpi label="Déjà encaissé" value={eur(total("encaisse"))} />
         <Kpi label="Reste dû par GROUPE PNC" value={eur(s.a_restes_dus)} />
         <Kpi label="Dépenses communes" value={eur(s.depenses_total)} />
-        <Kpi label="Part de chacun (50 %)" value={eur(s.depenses_total / 2)} />
+        <Kpi label="Part de chacun (50 %)" value={eur(depenses.reduce((t, x) => t + moitie(x.montant), 0))} />
       </div>
 
       <div className="grid gap-3.5 md:grid-cols-2">

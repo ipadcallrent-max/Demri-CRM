@@ -259,6 +259,67 @@ describe("règlement des dépenses refacturées, envoi et relances", () => {
   });
 });
 
+describe("versement qui règle aussi les dépenses refacturées", () => {
+  const soldes = async () => {
+    const [s] = await as<Record<string, string>>(ADMIN, "select a_restes_dus a, b_part_pnc_depenses_celaviv b, d_versements_pnc d, solde from vue_solde");
+    return [s.a, s.b, s.d, s.solde].map(Number);
+  };
+  const verser = async (montant: number, factures: string[], pieces: string[]) =>
+    (await as<{ id: string }>(EDITEUR, "select enregistrer_versement('2026-12-20', 'PNC', $1, 'virement', $2::uuid[], $3::uuid[]) id", [montant, factures, pieces]))[0].id;
+  let facture: string;
+
+  beforeEach(async () => {
+    await db.query(read("supabase/migrations/20261231000000_versement_depenses.sql")); // relançable
+    await as(EDITEUR, "select enregistrer_piece_emise($1, 'CEL-2026-0001', '2026-12-09', '2027-01-08')", [PIECE]);
+    [{ id: facture }] = await as<{ id: string }>(ADMIN, "select id from factures where piece_id = $1", [PIECE]);
+  });
+
+  it("un seul virement pour toute la facture met le solde à zéro, sans double déduction", async () => {
+    const v = await verser(1150, [facture], [PIECE]);
+    expect(await soldes()).toEqual([0, 0, 0, 0]);
+    const [p] = await as(ADMIN, "select depenses_reglees_le::text le, depenses_versement_id v from pieces where id = $1", [PIECE]);
+    expect(p).toEqual({ le: "2026-12-20", v });
+    const [w] = await as<Record<string, string>>(ADMIN, "select affecte, libre, depenses_affectees, nb_factures from vue_versements");
+    expect(Object.values(w).map(Number)).toEqual([1150, 0, 150, 1]);
+  });
+
+  it("un versement déjà enregistré règle les dépenses après coup", async () => {
+    const v = await verser(1150, [facture], []);
+    expect(await soldes()).toEqual([0, 150, 150, 0]);
+    await as(EDITEUR, "select regler_depenses_par_versement($1, $2)", [PIECE, v]);
+    expect(await soldes()).toEqual([0, 0, 0, 0]);
+    await expect(as(EDITEUR, "select regler_depenses_par_versement($1, $2)", [PIECE, v])).rejects.toThrow(/déjà réglées/);
+  });
+
+  it("refuse tout si le versement ne couvre pas l'ensemble, vient de CELAVIV ou en lecture seule", async () => {
+    await expect(verser(1149.99, [facture], [PIECE])).rejects.toThrow(/ne couvre pas/);
+    expect(await as(ADMIN, "select id from versements")).toHaveLength(0);
+    expect(await soldes()).toEqual([1000, 150, 0, 1150]);
+    await expect(as(EDITEUR, "select enregistrer_versement('2026-12-20', 'CELAVIV', 500, null, '{}', array[$1]::uuid[])", [PIECE])).rejects.toThrow(/GROUPE PNC/);
+    const v = await verser(150, [], []);
+    await expect(as(LECTEUR, "select regler_depenses_par_versement($1, $2)", [PIECE, v])).rejects.toThrow(/droits/);
+    await as(EDITEUR, "select regler_depenses_par_versement($1, $2)", [PIECE, v]);
+    // La place prise par les dépenses n'est plus disponible pour une facture.
+    await expect(as(EDITEUR, "update factures set payee = true, versement_id = $1 where id = $2", [v, facture])).rejects.toThrow(/ne couvre pas/);
+  });
+
+  it("le versement ne se supprime ni ne se réduit tant qu'il règle les dépenses", async () => {
+    const v = await verser(150, [], [PIECE]);
+    await expect(as(ADMIN, "update versements set supprime_le = now() where id = $1", [v])).rejects.toThrow(/détachez/);
+    await expect(as(ADMIN, "update versements set montant = 100 where id = $1", [v])).rejects.toThrow(/détachez/);
+    await as(EDITEUR, "select regler_depenses_piece($1, null)", [PIECE]);
+    await as(ADMIN, "update versements set supprime_le = now() where id = $1", [v]);
+    expect(await soldes()).toEqual([1000, 150, 0, 1150]);
+  });
+
+  it("un versement reçu avant la facture la règle à la date de la facture", async () => {
+    const [{ id }] = await as<{ id: string }>(EDITEUR, "insert into versements (de, montant, date) values ('PNC', 150, '2026-12-01') returning id");
+    await as(EDITEUR, "select regler_depenses_par_versement($1, $2)", [PIECE, id]);
+    const [p] = await as(ADMIN, "select depenses_reglees_le::text le from pieces where id = $1", [PIECE]);
+    expect(p.le).toBe("2026-12-09");
+  });
+});
+
 describe("pièces jointes", () => {
   const ligne = (type: string, cible: string, chemin: string) => ["insert into pieces_jointes (type, cible, nom, chemin, taille, mime) values ($1, $2, 'releve.pdf', $3, 1200, 'application/pdf') returning id", [type, cible, chemin]] as [string, string[]];
 

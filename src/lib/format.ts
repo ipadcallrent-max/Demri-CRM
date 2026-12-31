@@ -4,6 +4,9 @@ const EUR = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" 
 
 export const eur = (n: number | string | null | undefined) => EUR.format(Math.round((Number(n) || 0) * 100) / 100);
 
+/** La moitié d'une dépense, arrondie au centime comme dans la base et sur la facture. */
+export const moitie = (montant: number | string) => Math.round(Math.round(Number(montant) * 100) / 2) / 100;
+
 /** AAAA-MM-JJ → JJ/MM/AAAA */
 export function date(s: string | null | undefined) {
   if (!s) return "";
