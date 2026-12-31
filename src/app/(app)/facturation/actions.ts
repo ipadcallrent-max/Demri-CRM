@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { adresseService, annulerPaiement, configure, creerBrouillon, declarerPaiement, emettreAvoir, emettreDocument, FacturationError, jetonPdf, lireDocument, lireParties, supprimerBrouillon, type LigneService } from "@/lib/facturation";
 import { contexteMcp } from "@/lib/mcp/contexte";
 import { createClient } from "@/lib/supabase/server";
+import { moitie } from "@/lib/format";
 import { partDepenses, type Depense, type Destinataires, type Dossier, type Facture, type FacturePaiement, type LignePiece, type Piece } from "@/lib/types";
 
 export type Retour = { ok: boolean; message: string; id?: string };
@@ -58,7 +59,7 @@ async function disponible(db: Db, sauf?: string) {
   }
   const depenses = new Map<string, { d: Depense; part: number }>();
   for (const d of (dep.data ?? []) as Depense[]) {
-    const part = Math.round(cents(d.montant) / 2);
+    const part = cents(moitie(d.montant));
     if (part > 0 && !pris.has(`depense:${d.id}`)) depenses.set(d.id, { d, part });
   }
   return { dossiers, depenses };
@@ -274,12 +275,12 @@ export async function etatService(): Promise<Etat> {
   }
 }
 
-/** Marque la part de dépenses d'une facture émise comme réglée à une date, ou annule ce règlement (date vide). */
-export async function reglerDepenses(id: string, date: string | null): Promise<Retour> {
+/** Marque la part de dépenses d'une facture émise comme réglée, à une date ou par un versement de GROUPE PNC ; date vide : annule ce règlement. */
+export async function reglerDepenses(id: string, date: string | null, versement?: string): Promise<Retour> {
   try {
     const db = await session();
     if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: "Date de règlement invalide." };
-    const { error } = await db.rpc("regler_depenses_piece", { p_id: id, p_date: date });
+    const { error } = versement ? await db.rpc("regler_depenses_par_versement", { p_id: id, p_versement: versement }) : await db.rpc("regler_depenses_piece", { p_id: id, p_date: date });
     if (error) return { ok: false, message: error.code === "PGRST202" ? "Cette fonction attend une mise à jour de la base de Demri." : error.message };
     const report = await synchroniserPaiements();
     const fait = date ? "Dépenses marquées réglées : elles passent dans les dépenses archivées et sortent du solde." : "Règlement des dépenses annulé : elles sont de nouveau dues.";

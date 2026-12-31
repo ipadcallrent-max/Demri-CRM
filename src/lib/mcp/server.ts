@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as z from "zod/v4";
 import { abandonner, aFacturer, emettre, preparer, synchroniserPaiements, type Retour } from "@/app/(app)/facturation/actions";
-import { messageErreur, statut as libelleStatut } from "../format";
+import { messageErreur, moitie, statut as libelleStatut } from "../format";
 import { CATEGORIES, partDepenses, type Depense, type Dossier, type Facture, type Piece, type Profil, type Solde, type Versement } from "../types";
 import { contexteMcp } from "./contexte";
 
@@ -181,11 +181,12 @@ export function buildServer(db: SupabaseClient, moi: Pick<Profil, "id" | "nom" |
 
   server.registerTool(
     "lister_factures_a_regler",
-    { description: "Les factures de dossiers pas encore payées par GROUPE PNC (à donner à enregistrer_versement pour les régler).", inputSchema: z.object({}), annotations: LECTURE },
+    { description: "Ce que GROUPE PNC n'a pas encore payé sur les factures : les factures de dossiers et, pour chaque facture officielle, sa part de dépenses refacturées (à donner à enregistrer_versement pour les régler).", inputSchema: z.object({}), annotations: LECTURE },
     () =>
       outil(false, async () => {
         const l = verifier(await db.from("factures").select("*, dossiers!inner(client, statut, supprime_le)").is("supprime_le", null).eq("payee", false).is("dossiers.supprime_le", null).neq("dossiers.statut", "annule").order("date").returns<(Facture & { dossiers: { client: string } })[]>()) ?? [];
-        return { total: Math.round(l.reduce((s, f) => s + Number(f.montant) * 100, 0)) / 100, factures: l.map((f) => ({ facture_id: f.id, numero: f.numero, client: f.dossiers.client, dossier_id: f.dossier_id, montant: f.montant, date: f.date })) };
+        const p = (verifier(await db.from("pieces").select("*").eq("statut", "emise").is("depenses_reglees_le", null).order("date").returns<Piece[]>()) ?? []).map((x) => ({ x, part: partDepenses(x) })).filter((x) => x.part > 0);
+        return { total: Math.round(l.reduce((s, f) => s + Number(f.montant) * 100, 0) + p.reduce((s, x) => s + x.part * 100, 0)) / 100, depenses_refacturees: p.map(({ x, part }) => ({ piece_id: x.id, numero: x.numero, part_depenses: part, date: x.date })), factures: l.map((f) => ({ facture_id: f.id, numero: f.numero, client: f.dossiers.client, dossier_id: f.dossier_id, montant: f.montant, date: f.date })) };
       })(),
   );
 
@@ -272,7 +273,7 @@ export function buildServer(db: SupabaseClient, moi: Pick<Profil, "id" | "nom" |
     ({ libelle, montant: m, paye_par, categorie, date: d }) =>
       outil(true, async () => {
         const x = verifier(await db.from("depenses").insert({ libelle: libelle.trim(), montant: euros(m), paye_par, categorie: categorie ?? "Autre", date: d ?? new Date().toISOString().slice(0, 10) }).select("id").single<{ id: string }>());
-        return { cree: true, depense_id: x.id, part_de_l_autre_societe: Math.round(euros(m) * 50) / 100 };
+        return { cree: true, depense_id: x.id, part_de_l_autre_societe: moitie(euros(m)) };
       })(),
   );
 
@@ -281,14 +282,14 @@ export function buildServer(db: SupabaseClient, moi: Pick<Profil, "id" | "nom" |
     {
       description:
         "Enregistre un versement (règlement) d'une société à l'autre. Un versement de GROUPE PNC peut régler d'un coup plusieurs factures de dossiers (factures, voir lister_factures_a_regler) : " +
-        "elles passent à payées et seule la part non affectée compte comme versement libre dans le solde.",
-      inputSchema: z.object({ de: societe.describe("Société qui verse"), montant, date: date.optional().describe("Aujourd'hui par défaut"), note: z.string().max(500).optional(), factures: z.array(id).optional().describe("Identifiants des factures réglées (versement de GROUPE PNC seulement)") }),
+        "et les parts de dépenses de factures officielles (depenses_refacturees) : elles passent à payées et seule la part non affectée compte comme versement libre dans le solde.",
+      inputSchema: z.object({ de: societe.describe("Société qui verse"), montant, date: date.optional().describe("Aujourd'hui par défaut"), note: z.string().max(500).optional(), factures: z.array(id).optional().describe("Identifiants des factures réglées (versement de GROUPE PNC seulement)"), depenses_refacturees: z.array(id).optional().describe("piece_id des factures officielles dont ce versement règle la part de dépenses (versement de GROUPE PNC seulement)") }),
       annotations: ECRITURE,
     },
-    ({ de, montant: m, date: d, note, factures }) =>
+    ({ de, montant: m, date: d, note, factures, depenses_refacturees: parts }) =>
       outil(true, async () => {
-        const v = verifier(await db.rpc("enregistrer_versement", { p_date: d ?? null, p_de: de, p_montant: euros(m), p_note: note ?? "", p_factures: factures ?? [] }));
-        return { cree: true, versement_id: v, factures_reglees: factures?.length ?? 0, report_facturation: factures?.length ? await reporter() : undefined, lien: `${origin}/reglements` };
+        const v = verifier(await db.rpc("enregistrer_versement", { p_date: d ?? null, p_de: de, p_montant: euros(m), p_note: note ?? "", p_factures: factures ?? [], ...(parts?.length ? { p_pieces: parts } : {}) }));
+        return { cree: true, versement_id: v, factures_reglees: factures?.length ?? 0, depenses_reglees: parts?.length ?? 0, report_facturation: factures?.length || parts?.length ? await reporter() : undefined, lien: `${origin}/reglements` };
       })(),
   );
 

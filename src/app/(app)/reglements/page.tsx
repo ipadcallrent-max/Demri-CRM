@@ -9,7 +9,7 @@ import { eur, date as fdate, messageErreur, SOCIETE } from "@/lib/format";
 
 /** Les versements entre les deux sociétés : c'est ici qu'on enregistre un règlement reçu ou envoyé. */
 export default function Reglements() {
-  const { versements, charge, peutEcrire, estAdmin, supabase, recharger } = useData();
+  const { versements, pieces, charge, peutEcrire, estAdmin, supabase, recharger } = useData();
   const [form, setForm] = useState(false);
   const [err, setErr] = useState("");
   const confirm = useConfirm();
@@ -48,7 +48,8 @@ export default function Reglements() {
                 <td className="c-info whitespace-nowrap">{fdate(v.date)}</td>
                 <td className="c-titre whitespace-nowrap">{SOCIETE[v.de]}</td>
                 <td className="n c-mt">{eur(v.montant)}</td>
-                <td className="n c-info" data-l="affecté">{v.de === "PNC" ? `${eur(v.affecte)} (${v.nb_factures})` : ""}</td>
+                <td className="n c-info" data-l="affecté">{v.de === "PNC" ? `${eur(v.affecte)} (${v.nb_factures})` : ""}
+                  {v.depenses_affectees > 0 && <span className="block text-xs text-mut">dont {eur(v.depenses_affectees)} de dépenses</span>}</td>
                 <td className="c-ligne">{v.note}</td>
                 <td className="n c-act whitespace-nowrap">
                   <PiecesJointes type="versement" cible={v.id} titre={`versement du ${fdate(v.date)}, ${eur(v.montant)}`} />
@@ -59,9 +60,10 @@ export default function Reglements() {
                       variant="danger"
                       onClick={() =>
                         confirm.ask(
-                          `Supprimer ce versement de ${eur(v.montant)} ?${v.nb_factures ? " Les factures qu’il règle repasseront « à encaisser »." : ""}`,
+                          `Supprimer ce versement de ${eur(v.montant)} ?${v.affecte > 0 || v.nb_factures ? " Les factures qu’il règle repasseront « à encaisser »." : ""}`,
                           async () => {
                             let r = await supabase.from("factures").update({ payee: false }).eq("versement_id", v.id);
+                            for (const p of pieces.filter((x) => x.depenses_versement_id === v.id)) if (!r.error) r = await supabase.rpc("regler_depenses_piece", { p_id: p.id, p_date: null });
                             if (!r.error) r = await supabase.from("versements").update({ supprime_le: new Date().toISOString() }).eq("id", v.id);
                             setErr(r.error ? messageErreur(r.error) : "");
                             await recharger();

@@ -5,7 +5,7 @@ import { useData } from "./DataProvider";
 import { joindre, TYPES_JOINTS } from "./PiecesJointes";
 import { ErrorMsg, Field, FormActions, Modal } from "./ui";
 import { eur, date as fdate, messageErreur, STATUTS, today } from "@/lib/format";
-import { CATEGORIES, type Depense, type Dossier, type Facture, type Societe, type Statut } from "@/lib/types";
+import { CATEGORIES, partDepenses, type Depense, type Dossier, type Facture, type Societe, type Statut } from "@/lib/types";
 
 type Base = { open: boolean; onClose: () => void };
 
@@ -181,14 +181,21 @@ export function DepenseForm({ open, onClose, depense }: Base & { depense?: Depen
 
 /** Versement entre sociétés. Un versement de GROUPE PNC peut régler plusieurs factures d'un coup. */
 export function VersementForm({ open, onClose }: Base) {
-  const { supabase, factures, dossiers, moi } = useData();
+  const { supabase, factures, dossiers, pieces, moi } = useData();
   const { busy, err, save } = useSave(onClose);
   const [v, setV] = useState({ date: today(), de: "PNC" as Societe, montant: "", note: "" });
   const [justificatifs, setJustificatifs] = useState<File[]>([]);
   const [coche, setCoche] = useState<string[]>([]);
+  const [cocheDep, setCocheDep] = useState<string[]>([]);
   const actifs = new Map(dossiers.filter((d) => d.statut !== "annule").map((d) => [d.id, d]));
   const aRegler = factures.filter((f) => !f.payee && actifs.has(f.dossier_id)).sort((a, b) => a.date.localeCompare(b.date));
-  const totalCoche = aRegler.filter((f) => coche.includes(f.id)).reduce((s, f) => s + f.montant, 0);
+  // La part de dépenses d'une facture émise se règle aussi par versement, sinon elle serait déduite deux fois.
+  const depARegler = pieces
+    .filter((p) => p.statut === "emise" && !p.depenses_reglees_le)
+    .map((p) => ({ p, part: partDepenses(p) }))
+    .filter((x) => x.part > 0)
+    .sort((a, b) => (a.p.date ?? "").localeCompare(b.p.date ?? ""));
+  const totalCoche = aRegler.filter((f) => coche.includes(f.id)).reduce((s, f) => s + f.montant, 0) + depARegler.filter((x) => cocheDep.includes(x.p.id)).reduce((s, x) => s + x.part, 0);
   const m = montant(v.montant || "0");
   const depasse = v.de === "PNC" && totalCoche > m + 0.001;
 
@@ -202,6 +209,7 @@ export function VersementForm({ open, onClose }: Base) {
         p_montant: m,
         p_note: v.note,
         p_factures: v.de === "PNC" ? coche : [],
+        ...(v.de === "PNC" && cocheDep.length ? { p_pieces: cocheDep } : {}),
       });
       if (r.error || !r.data) return r;
       // Le versement est enregistré ; un justificatif refusé ne l'annule pas, il se rajoute ensuite.
@@ -234,7 +242,7 @@ export function VersementForm({ open, onClose }: Base) {
         <Field label="Justificatif (facultatif) : PDF ou image, 10 Mo au plus">
           <input className="inp" type="file" multiple accept={TYPES_JOINTS} onChange={(e) => setJustificatifs(Array.from(e.target.files ?? []))} />
         </Field>
-        {v.de === "PNC" && aRegler.length > 0 && (
+        {v.de === "PNC" && aRegler.length + depARegler.length > 0 && (
           <fieldset className="mt-4">
             <legend className="text-sm font-semibold">Factures réglées par ce versement (facultatif)</legend>
             <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-bd">
@@ -252,16 +260,30 @@ export function VersementForm({ open, onClose }: Base) {
                   <span className="tabular-nums">{eur(f.montant)}</span>
                 </label>
               ))}
+              {depARegler.map(({ p, part }) => (
+                <label key={p.id} className="flex items-center gap-3 border-b border-bd px-3 py-2 text-sm last:border-0">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0"
+                    checked={cocheDep.includes(p.id)}
+                    onChange={(e) => setCocheDep(e.target.checked ? [...cocheDep, p.id] : cocheDep.filter((x) => x !== p.id))}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <b>Dépenses refacturées</b> · {p.numero} · {fdate(p.date)}
+                  </span>
+                  <span className="tabular-nums">{eur(part)}</span>
+                </label>
+              ))}
             </div>
             <p className={`mt-2 text-sm ${depasse ? "font-semibold text-bad" : "text-mut"}`}>
-              Factures cochées : {eur(totalCoche)}
+              Total coché : {eur(totalCoche)}
               {m > 0 && !depasse && ` · reste non affecté : ${eur(m - totalCoche)}`}
               {depasse && " : c’est plus que le montant du versement."}
             </p>
           </fieldset>
         )}
         <p className="mt-3 text-xs text-mut">
-          Les factures cochées passent à « payée ». Seule la part non affectée du versement est déduite à part dans le solde, pour ne rien compter deux fois.
+          Les factures et les dépenses cochées passent à « payée ». Seule la part non affectée du versement est déduite à part dans le solde, pour ne rien compter deux fois.
         </p>
         <ErrorMsg>{err}</ErrorMsg>
         <FormActions onCancel={onClose} busy={busy || depasse} />

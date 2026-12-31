@@ -41,7 +41,7 @@ export default function Solde() {
           </tr>
         </Table>
         <p className="mt-2 text-sm text-mut">
-          Les dépenses sont toujours partagées à 50 %. Elles s’ajoutent ou se déduisent de ce que GROUPE PNC doit sur les dossiers, sauf la part refacturée qu’une facture marque réglée (onglet Facturation), qui sort alors du solde. Un versement qui règle des factures les marque payées ; seule sa part non affectée apparaît en D.
+          Les dépenses sont toujours partagées à 50 %. Elles s’ajoutent ou se déduisent de ce que GROUPE PNC doit sur les dossiers, sauf la part refacturée qu’une facture marque réglée (onglet Facturation), qui sort alors du solde. Un versement qui règle des factures, ou leur part de dépenses, les marque payées ; seule sa part non affectée apparaît en D.
         </p>
       </Card>
       <p className="no-print text-sm text-mut">

@@ -115,6 +115,11 @@ describe("serveur MCP de Demri", () => {
     const v = sortie(await call(rpc("tools/call", { name: "enregistrer_versement", arguments: { de: "CELAVIV", montant: 300, date: "2026-12-01" } }), { bearer: jeton }));
     expect(v.versement_id).toBe("33333333-3333-4333-8333-333333333333");
     expect(seen.find((s) => s.table === "rpc:enregistrer_versement")!.calls[0][1]).toEqual([{ p_date: "2026-12-01", p_de: "CELAVIV", p_montant: 300, p_note: "", p_factures: [] }]);
+    seen.length = 0;
+    const p = "44444444-4444-4444-8444-444444444444";
+    const w = sortie(await call(rpc("tools/call", { name: "enregistrer_versement", arguments: { de: "PNC", montant: 150, date: "2026-12-20", depenses_refacturees: [p] } }), { bearer: jeton }));
+    expect(w.depenses_reglees).toBe(1);
+    expect(seen.find((s) => s.table === "rpc:enregistrer_versement")!.calls[0][1]).toEqual([{ p_date: "2026-12-20", p_de: "PNC", p_montant: 150, p_note: "", p_factures: [], p_pieces: [p] }]);
   });
 
   it("refuse une valeur hors liste et l'émission sans confirmation", async () => {
